@@ -7,22 +7,30 @@
 #   3. 将产物归集至 dist/ 目录，并在打包完成后自动打开该文件夹
 #
 # 用法示例：
-#   ./scripts/build_release.sh                  # 默认打 arm64 Android Release APK + 无签名 iOS IPA
-#   ./scripts/build_release.sh --target apk     # 仅打 arm64 Android Release APK
-#   ./scripts/build_release.sh --target apk --abi all  # 打包含全架构的通用 APK
-#   ./scripts/build_release.sh --target apk --debug
-#   ./scripts/build_release.sh --target ipa     # 仅打无签名 iOS IPA
-#   ./scripts/build_release.sh --no-open        # 打包完成后不自动打开文件夹
+#   ./scripts/build_release.sh                         # 交互模式：键盘 ↑/↓ 选择 APK / IPA 及架构
+#   ./scripts/build_release.sh --target apk            # 命令行模式：直接打 arm64 Android Release APK
+#   ./scripts/build_release.sh --target apk --abi all  # 命令行模式：打包含全架构的通用 APK
+#   ./scripts/build_release.sh --target ipa            # 命令行模式：仅打无签名 iOS IPA
+#   ./scripts/build_release.sh --no-open               # 打包完成后不自动打开文件夹
 
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 DIST_DIR="${ROOT_DIR}/dist"
+
+# 加载公共终端上下键选择器
+# shellcheck source=_tui_select.sh
+source "${SCRIPT_DIR}/_tui_select.sh"
 
 TARGET="all"
 ABI="arm64"
 DEBUG_MODE=false
 NO_OPEN=false
+HAS_CLI_ARGS=false
+if [[ $# -gt 0 ]]; then
+  HAS_CLI_ARGS=true
+fi
 
 usage() {
   cat <<'EOF'
@@ -83,6 +91,37 @@ fi
 if [[ "${ABI}" != "arm64" && "${ABI}" != "all" ]]; then
   echo "错误: --abi 仅支持 arm64 / all，当前为 '${ABI}'" >&2
   exit 1
+fi
+
+# 无命令行参数且在交互终端下运行时，自动进入上下键选择菜单
+if [[ "${HAS_CLI_ARGS}" == false && -t 0 && -t 1 ]]; then
+  echo ""
+  echo "=== 循时（CycleClock）跨平台打包向导 ==="
+  tui_select "请选择要打包的平台" \
+    "Android APK" \
+    "iOS 无签名 IPA" \
+    "同时打包 Android APK + iOS IPA"
+
+  case "${TUI_SELECTED_INDEX}" in
+    0) TARGET="apk" ;;
+    1) TARGET="ipa" ;;
+    2) TARGET="all" ;;
+  esac
+
+  if [[ "${TARGET}" == "apk" || "${TARGET}" == "all" ]]; then
+    tui_select "请选择 Android APK 构建配置" \
+      "Release · arm64（推荐，仅 ~18MB）" \
+      "Release · 全架构通用（arm64 + armv7 + x86_64）" \
+      "Debug · arm64（调试包）" \
+      "Debug · 全架构通用（调试包）"
+
+    case "${TUI_SELECTED_INDEX}" in
+      0) DEBUG_MODE=false; ABI="arm64" ;;
+      1) DEBUG_MODE=false; ABI="all" ;;
+      2) DEBUG_MODE=true;  ABI="arm64" ;;
+      3) DEBUG_MODE=true;  ABI="all" ;;
+    esac
+  fi
 fi
 
 # 优先使用 FVM 管理的 Flutter SDK
