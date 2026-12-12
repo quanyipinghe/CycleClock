@@ -934,33 +934,16 @@ class _AlarmCard extends StatelessWidget {
 
     final mutedOpacity = alarm.enabled ? 1.0 : 0.48;
 
-    return Dismissible(
+    return _SwipeRevealDelete(
       key: ValueKey('alarm_card_${alarm.id}'),
-      direction: DismissDirection.endToStart,
-      background: Container(
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 24),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(26),
-          color: const Color(0xFFFF3B30).withValues(alpha: isDark ? 0.85 : 0.9),
-        ),
-        child: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.delete_rounded, color: Colors.white, size: 20),
-            SizedBox(width: 6),
-            Text(
-              '删除',
-              style: TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w600,
-                fontSize: 15,
-              ),
-            ),
-          ],
-        ),
-      ),
-      onDismissed: (_) => controller.deleteAlarm(alarm.id),
+      onDeleteTap: () async {
+        final confirmed = await _confirmDelete(context);
+        if (confirmed && context.mounted) {
+          await _deleteWithUndo(context);
+          return true;
+        }
+        return false;
+      },
       child: LiquidGlassSurface(
         borderRadius: 26,
         child: Material(
@@ -1223,8 +1206,280 @@ class _AlarmCard extends StatelessWidget {
       case 'preview_ring':
         controller.simulateRingingForPreview(alarm);
       case 'delete':
-        await controller.deleteAlarm(alarm.id);
+        if (await _confirmDelete(context) && context.mounted) {
+          await _deleteWithUndo(context);
+        }
     }
+  }
+
+  /// 弹出液态玻璃风格的删除二次确认面板。
+  Future<bool> _confirmDelete(BuildContext context) async {
+    final displayName =
+        alarm.title.trim().isEmpty ? '循时闹钟' : alarm.title.trim();
+    final confirmed = await showLiquidGlassSheet<bool>(
+      context: context,
+      builder: (ctx) {
+        final tokens = LiquidGlassTokens.of(ctx);
+        const danger = Color(0xFFFF3B30);
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '确认删除闹钟？',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '将移除「$displayName」并取消其后续所有响铃计划。',
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.45,
+                  color: tokens.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: LiquidGlassCapsuleButton(
+                      label: '取消',
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      onTap: () => Navigator.of(ctx).pop(false),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Material(
+                      color: danger,
+                      borderRadius: BorderRadius.circular(999),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () => Navigator.of(ctx).pop(true),
+                        child: Container(
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          child: const Text(
+                            '确认删除',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    return confirmed == true;
+  }
+
+  /// 执行删除并展示支持「撤销」恢复的底部提示。
+  Future<void> _deleteWithUndo(BuildContext context) async {
+    // 提前捕获 ScaffoldMessenger，避免卡片卸载后 context 失效导致提示丢失
+    final messenger = ScaffoldMessenger.of(context);
+    final removed = await controller.deleteAlarm(alarm.id);
+    if (removed == null) return;
+    final displayName =
+        removed.title.trim().isEmpty ? '循时闹钟' : removed.title.trim();
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 4),
+          content: Text('已删除「$displayName」'),
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () {
+              controller.restoreAlarm(removed);
+            },
+          ),
+        ),
+      );
+  }
+}
+
+/// iOS 原生风格左滑展开右侧「删除」按钮的卡片容器：
+/// 左滑仅露出一枚独立圆角红色删除按钮，卡片主体保留在屏幕内；
+/// 静止时右侧按钮宽度为 0，不会在半透明液态玻璃卡片背后透出红边。
+class _SwipeRevealDelete extends StatefulWidget {
+  const _SwipeRevealDelete({
+    super.key,
+    required this.child,
+    required this.onDeleteTap,
+  });
+
+  final Widget child;
+
+  /// 点击「删除」按钮回调，返回 true 表示已删除，false 表示取消并收起卡片。
+  final Future<bool> Function() onDeleteTap;
+
+  @override
+  State<_SwipeRevealDelete> createState() => _SwipeRevealDeleteState();
+}
+
+class _SwipeRevealDeleteState extends State<_SwipeRevealDelete>
+    with SingleTickerProviderStateMixin {
+  static const double _actionWidth = 86.0;
+  static const double _gap = 8.0;
+
+  late final AnimationController _animController;
+  Animation<double>? _offsetAnim;
+  double _offset = 0.0;
+
+  bool get _isOpen => _offset < -1.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _animController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+    )..addListener(() {
+        final anim = _offsetAnim;
+        if (anim != null) {
+          setState(() {
+            _offset = anim.value;
+          });
+        }
+      });
+  }
+
+  @override
+  void dispose() {
+    _animController.dispose();
+    super.dispose();
+  }
+
+  void _animateTo(double target) {
+    _offsetAnim = Tween<double>(begin: _offset, end: target).animate(
+      CurvedAnimation(parent: _animController, curve: Curves.easeOutCubic),
+    );
+    _animController
+      ..reset()
+      ..forward();
+  }
+
+  void _handleDragUpdate(DragUpdateDetails details) {
+    if (_animController.isAnimating) {
+      _animController.stop();
+    }
+    final next = (_offset + details.delta.dx).clamp(-_actionWidth, 0.0);
+    if (next != _offset) {
+      setState(() {
+        _offset = next;
+      });
+    }
+  }
+
+  void _handleDragEnd(DragEndDetails details) {
+    final vx = details.primaryVelocity ?? 0.0;
+    final shouldOpen = vx < -260 || (_offset < -_actionWidth * 0.45 && vx <= 260);
+    _animateTo(shouldOpen ? -_actionWidth : 0.0);
+  }
+
+  Future<void> _handleDeletePressed() async {
+    final deleted = await widget.onDeleteTap();
+    if (!deleted && mounted) {
+      _animateTo(0.0);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final revealedWidth = (-_offset - _gap).clamp(0.0, _actionWidth - _gap);
+    final progress = (-_offset / _actionWidth).clamp(0.0, 1.0);
+
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragUpdate: _handleDragUpdate,
+      onHorizontalDragEnd: _handleDragEnd,
+      onHorizontalDragCancel: () => _animateTo(
+        _offset < -_actionWidth * 0.45 ? -_actionWidth : 0.0,
+      ),
+      child: Stack(
+        clipBehavior: Clip.hardEdge,
+        children: [
+          // 右侧随滑动自然拉出的独立圆角红色删除按钮（与卡片主体无重叠，避免毛玻璃透色）
+          if (revealedWidth > 2.0)
+            Positioned(
+              top: 0,
+              bottom: 0,
+              right: 0,
+              width: revealedWidth,
+              child: Opacity(
+                opacity: progress,
+                child: Material(
+                  color: const Color(0xFFFF3B30)
+                      .withValues(alpha: isDark ? 0.90 : 0.95),
+                  borderRadius: BorderRadius.circular(26),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(26),
+                    onTap: _handleDeletePressed,
+                    child: ClipRect(
+                      child: Center(
+                        child: revealedWidth >= 52
+                            ? const Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.delete_outline_rounded,
+                                    color: Colors.white,
+                                    size: 22,
+                                  ),
+                                  SizedBox(height: 4),
+                                  Text(
+                                    '删除',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.fade,
+                                    softWrap: false,
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : const Icon(
+                                Icons.delete_outline_rounded,
+                                color: Colors.white,
+                                size: 20,
+                              ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          // 卡片主体：展开状态下点击主体先平滑收起，防止误触打开编辑页
+          Transform.translate(
+            offset: Offset(_offset, 0),
+            child: _isOpen
+                ? GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _animateTo(0.0),
+                    child: AbsorbPointer(child: widget.child),
+                  )
+                : widget.child,
+          ),
+        ],
+      ),
+    );
   }
 }
 

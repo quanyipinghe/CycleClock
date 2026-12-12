@@ -256,6 +256,7 @@ class LiquidGlassCapsuleButton extends StatelessWidget {
           ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (icon != null) Icon(icon, size: iconSize, color: fgColor),
           if (icon != null && label != null) const SizedBox(width: 6),

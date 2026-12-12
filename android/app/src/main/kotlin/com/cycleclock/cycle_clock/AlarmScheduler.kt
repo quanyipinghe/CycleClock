@@ -13,6 +13,7 @@ object AlarmScheduler {
     private const val PREFS_NAME = "cycle_clock_scheduler_prefs"
     private const val KEY_REGISTERED_IDS = "registered_request_codes"
 
+    @Synchronized
     fun syncOccurrences(context: Context, occurrences: List<NativeOccurrence>) {
         cancelAll(context)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -30,16 +31,18 @@ object AlarmScheduler {
 
         val registeredCodes = mutableSetOf<String>()
         for (occ in nextPerAlarm.values) {
-            val code = scheduleSingle(context, alarmManager, occ)
+            val code = scheduleSingle(context, alarmManager, occ, trackCode = false)
             registeredCodes.add(code.toString())
         }
         prefs.edit().putStringSet(KEY_REGISTERED_IDS, registeredCodes).apply()
     }
 
+    @Synchronized
     fun scheduleSingle(
         context: Context,
         alarmManager: AlarmManager,
-        occ: NativeOccurrence
+        occ: NativeOccurrence,
+        trackCode: Boolean = true
     ): Int {
         // 稍后提醒与主周期使用独立 requestCode，避免互相覆盖
         val keySeed = if (occ.isSnooze) "${occ.alarmId}_snooze" else occ.alarmId
@@ -92,9 +95,22 @@ object AlarmScheduler {
                 pendingIntent
             )
         }
+        if (trackCode) {
+            // 将单独注册的稍后提醒等 requestCode 同步写入追踪集合，防止删除闹钟后残留幽灵定时
+            trackRequestCode(context, requestCode)
+        }
         return requestCode
     }
 
+    private fun trackRequestCode(context: Context, requestCode: Int) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val existing = prefs.getStringSet(KEY_REGISTERED_IDS, emptySet())?.toMutableSet() ?: mutableSetOf()
+        if (existing.add(requestCode.toString())) {
+            prefs.edit().putStringSet(KEY_REGISTERED_IDS, existing).apply()
+        }
+    }
+
+    @Synchronized
     fun cancelAll(context: Context) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cycle_clock/data/alarm_repository.dart';
 import 'package:cycle_clock/engine/cycle_engine.dart';
 import 'package:cycle_clock/main.dart';
+import 'package:cycle_clock/models/alarm_model.dart';
 import 'package:cycle_clock/models/app_settings.dart';
 import 'package:cycle_clock/platform/native_alarm_bridge.dart';
 import 'package:cycle_clock/state/alarm_controller.dart';
@@ -195,5 +196,134 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('系统权限自检'), findsOneWidget);
     expect(find.text('核心响铃权限已就绪'), findsOneWidget);
+  });
+
+  test('删除正在响铃的周期闹钟会停止播音并自动清理失效的标签筛选', () async {
+    final bridge = _FakeAlarmBridge();
+    final repo = _InMemoryAlarmRepository();
+    final controller = AlarmController(bridge: bridge, initialRepository: repo);
+    await controller.initialize();
+
+    final now = DateTime.now();
+    final alarmA = AlarmItem(
+      id: 'interval_a',
+      createdAt: now,
+      updatedAt: now,
+      title: '吃药提醒',
+      tag: '吃药',
+      mode: AlarmMode.interval,
+      anchorTime: now.add(const Duration(hours: 2)),
+      intervalValue: 8,
+      intervalUnit: IntervalUnit.hour,
+    );
+    final alarmB = AlarmItem(
+      id: 'regular_b',
+      createdAt: now,
+      updatedAt: now,
+      title: '早起闹钟',
+      tag: '日常',
+      mode: AlarmMode.regular,
+    );
+
+    await controller.upsertAlarm(alarmA);
+    await controller.upsertAlarm(alarmB);
+
+    // 选中「吃药」标签并模拟该闹钟正在响铃
+    controller.setSelectedTag('吃药');
+    expect(controller.filteredAlarms.length, 1);
+    controller.simulateRingingForPreview(alarmA);
+    expect(controller.activeRingingEvent?.alarmId, 'interval_a');
+
+    // 删除该闹钟：应停止播音、清空响铃状态、自动重置 selectedTag 并重新同步调度
+    final removed = await controller.deleteAlarm('interval_a');
+    expect(removed?.id, 'interval_a');
+    expect(bridge.stopped, isTrue);
+    expect(controller.activeRingingEvent, isNull);
+    expect(controller.selectedTag, isNull);
+    expect(controller.filteredAlarms.map((e) => e.id), ['regular_b']);
+    expect(
+      bridge.lastSynced.any((o) => o.alarmId == 'interval_a'),
+      isFalse,
+    );
+
+    // 撤销恢复后闹钟与原生调度队列均恢复
+    await controller.restoreAlarm(removed!);
+    expect(controller.alarms.any((e) => e.id == 'interval_a'), isTrue);
+    expect(
+      bridge.lastSynced.any((o) => o.alarmId == 'interval_a'),
+      isTrue,
+    );
+  });
+
+  testWidgets('删除周期闹钟支持二次确认与撤销恢复', (tester) async {
+    final bridge = _FakeAlarmBridge();
+    final repo = _InMemoryAlarmRepository();
+    final controller = AlarmController(bridge: bridge, initialRepository: repo);
+    await controller.initialize();
+
+    final now = DateTime.now();
+    await controller.upsertAlarm(
+      AlarmItem(
+        id: 'cycle_1',
+        createdAt: now,
+        updatedAt: now,
+        title: '每三天浇花',
+        mode: AlarmMode.interval,
+        anchorTime: now.add(const Duration(hours: 3)),
+        intervalValue: 3,
+        intervalUnit: IntervalUnit.day,
+      ),
+    );
+
+    await tester.pumpWidget(CycleClockApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('每三天浇花'), findsOneWidget);
+
+    // 点击更多菜单 -> 删除闹钟 -> 点击取消，闹钟应保留
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除闹钟'));
+    await tester.pumpAndSettle();
+    expect(find.text('确认删除闹钟？'), findsOneWidget);
+
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('每三天浇花'), findsOneWidget);
+
+    // 再次删除并确认 -> 闹钟消失且出现撤销提示 -> 点击撤销恢复
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除闹钟'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认删除'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('每三天浇花'), findsNothing);
+    expect(find.text('已删除「每三天浇花」'), findsOneWidget);
+    expect(find.text('撤销'), findsOneWidget);
+    expect(bridge.lastSynced, isEmpty);
+
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(find.text('每三天浇花'), findsOneWidget);
+    expect(bridge.lastSynced, isNotEmpty);
+
+    // 测试左滑展开右侧「删除」按钮：卡片主体保留在屏幕上，点击后弹确认框
+    await tester.drag(find.text('每三天浇花'), const Offset(-120, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('删除'), findsOneWidget);
+    expect(find.text('每三天浇花'), findsOneWidget);
+
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(find.text('确认删除闹钟？'), findsOneWidget);
+    // 弹窗打开期间卡片主体仍在屏幕上，不会变成一整块红底
+    expect(find.text('每三天浇花'), findsOneWidget);
+
+    await tester.tap(find.text('确认删除'));
+    await tester.pumpAndSettle();
+    expect(find.text('每三天浇花'), findsNothing);
+    expect(find.text('已删除「每三天浇花」'), findsOneWidget);
   });
 }

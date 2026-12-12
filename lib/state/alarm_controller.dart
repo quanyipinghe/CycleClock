@@ -259,6 +259,13 @@ class AlarmController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 当前选中标签已无任何闹钟引用时自动重置，避免筛选后首页假清空。
+  void _normalizeSelectedTag() {
+    if (_selectedTag != null && !availableTags.contains(_selectedTag)) {
+      _selectedTag = null;
+    }
+  }
+
   /// 新增或更新闹钟。
   Future<void> upsertAlarm(AlarmItem alarm) async {
     _now = DateTime.now();
@@ -269,6 +276,7 @@ class AlarmController extends ChangeNotifier {
     } else {
       _alarms.add(updated);
     }
+    _normalizeSelectedTag();
     await _persistAndSync();
     notifyListeners();
   }
@@ -289,9 +297,33 @@ class AlarmController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 删除闹钟。
-  Future<void> deleteAlarm(String id) async {
-    _alarms.removeWhere((e) => e.id == id);
+  /// 删除闹钟，并返回被删除的条目供撤销恢复；若该闹钟正在响铃则同步停止播音。
+  Future<AlarmItem?> deleteAlarm(String id) async {
+    final idx = _alarms.indexWhere((e) => e.id == id);
+    if (idx < 0) return null;
+    final removed = _alarms.removeAt(idx);
+    _now = DateTime.now();
+
+    if (_activeRingingEvent?.alarmId == id) {
+      _activeRingingEvent = null;
+      await bridge.stopRinging(id);
+    }
+
+    _normalizeSelectedTag();
+    await _persistAndSync();
+    notifyListeners();
+    return removed;
+  }
+
+  /// 恢复已删除的闹钟（用于删除后的撤销操作）。
+  Future<void> restoreAlarm(AlarmItem alarm) async {
+    _now = DateTime.now();
+    final idx = _alarms.indexWhere((e) => e.id == alarm.id);
+    if (idx >= 0) {
+      _alarms[idx] = alarm;
+    } else {
+      _alarms.add(alarm);
+    }
     await _persistAndSync();
     notifyListeners();
   }
@@ -487,6 +519,7 @@ class AlarmController extends ChangeNotifier {
     _alarms = List<AlarmItem>.from(parsed.alarms);
     _settings = parsed.settings;
     _now = DateTime.now();
+    _normalizeSelectedTag();
     await _persistAndSync();
     notifyListeners();
     return _alarms.length;
