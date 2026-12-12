@@ -28,6 +28,9 @@ class _FakeAlarmBridge implements AlarmPlatformBridge {
   final _events = StreamController<NativeAlarmEvent>.broadcast();
   List<ScheduledOccurrence> lastSynced = const [];
   bool stopped = false;
+  final List<String> previewHistory = [];
+  final List<String?> previewPathHistory = [];
+  int stopPreviewCount = 0;
 
   @override
   Stream<NativeAlarmEvent> get events => _events.stream;
@@ -53,10 +56,15 @@ class _FakeAlarmBridge implements AlarmPlatformBridge {
     required String ringtoneId,
     String? ringtonePath,
     required double volume,
-  }) async {}
+  }) async {
+    previewHistory.add(ringtoneId);
+    previewPathHistory.add(ringtonePath);
+  }
 
   @override
-  Future<void> stopPreview() async {}
+  Future<void> stopPreview() async {
+    stopPreviewCount += 1;
+  }
 
   @override
   Future<ImportedRingtoneResult?> importAudioFile() async => null;
@@ -325,5 +333,134 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('每三天浇花'), findsNothing);
     expect(find.text('已删除「每三天浇花」'), findsOneWidget);
+  });
+
+  testWidgets('设置页默认内置铃声支持逐项试听并在选中或关闭时停止试听', (tester) async {
+    final bridge = _FakeAlarmBridge();
+    final repo = _InMemoryAlarmRepository();
+    final controller = AlarmController(bridge: bridge, initialRepository: repo);
+    await controller.initialize();
+
+    await tester.pumpWidget(CycleClockApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // 进入设置页并打开「默认内置铃声」弹窗
+    await tester.tap(find.byTooltip('设置与备份'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('默认内置铃声'));
+    await tester.pumpAndSettle();
+
+    // 1. 试听第一首铃声，再切换试听另一首，再手动停止
+    await tester.tap(find.byTooltip('试听 清晨钟声'));
+    await tester.pump();
+    expect(bridge.previewHistory, ['morning_chime']);
+    expect(find.byTooltip('停止试听 清晨钟声'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('试听 柔和和弦'));
+    await tester.pump();
+    expect(bridge.previewHistory, ['morning_chime', 'soft_chord']);
+    expect(find.byTooltip('停止试听 柔和和弦'), findsOneWidget);
+    expect(find.byTooltip('试听 清晨钟声'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('停止试听 柔和和弦'));
+    await tester.pump();
+    expect(bridge.stopPreviewCount, 1);
+    expect(find.byTooltip('试听 柔和和弦'), findsOneWidget);
+
+    // 2. 试听「经典双铃」期间直接点击该项选中，应保存并自动停止试听
+    await tester.tap(find.byTooltip('试听 经典双铃'));
+    await tester.pump();
+    expect(bridge.previewHistory.last, 'classic_bell');
+
+    await tester.tap(find.text('经典双铃'));
+    await tester.pumpAndSettle();
+    expect(controller.settings.defaultRingtoneId, 'classic_bell');
+    expect(bridge.stopPreviewCount, 2);
+
+    // 3. 再次打开弹窗试听后直接点击外部关闭，应自动停止试听且不改变当前选中
+    await tester.tap(find.text('默认内置铃声'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('试听 清脆木琴'));
+    await tester.pump();
+    expect(bridge.previewHistory.last, 'marimba_pulse');
+
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
+    expect(controller.settings.defaultRingtoneId, 'classic_bell');
+    expect(bridge.stopPreviewCount, 3);
+  });
+
+  testWidgets('闹钟编辑页选择铃声弹窗支持逐项试听内置与本地铃声并自动停播', (tester) async {
+    final bridge = _FakeAlarmBridge();
+    final repo = _InMemoryAlarmRepository();
+    final controller = AlarmController(bridge: bridge, initialRepository: repo);
+    await controller.initialize();
+    await controller.updateSettings(
+      controller.settings.copyWith(
+        customRingtones: const [
+          CustomRingtone(
+            id: 'custom_1',
+            name: '我的早安曲',
+            filePath: '/memory/custom_1.m4a',
+            iosSoundName: 'custom_1.caf',
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(CycleClockApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // 打开新建闹钟页，切换到间隔周期模式避开时间滚轮，滚动到「闹钟铃声」行
+    await tester.tap(find.text('新建闹钟'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('间隔周期'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('闹钟铃声'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    // 先在外部行开启试听，再打开「选择铃声」弹窗：应自动停止外部试听
+    await tester.tap(find.byTooltip('试听'));
+    await tester.pump();
+    expect(bridge.previewHistory, ['morning_chime']);
+
+    await tester.tap(find.text('闹钟铃声'));
+    await tester.pumpAndSettle();
+    expect(bridge.stopPreviewCount, 1);
+
+    // 1. 弹窗内试听内置铃声并切换到已导入的本地铃声
+    await tester.tap(find.byTooltip('试听 柔和和弦'));
+    await tester.pump();
+    expect(bridge.previewHistory.last, 'soft_chord');
+    expect(bridge.previewPathHistory.last, isNull);
+
+    await tester.tap(find.byTooltip('试听 我的早安曲'));
+    await tester.pump();
+    expect(bridge.previewHistory.last, 'custom_1');
+    expect(bridge.previewPathHistory.last, '/memory/custom_1.m4a');
+    expect(find.byTooltip('停止试听 我的早安曲'), findsOneWidget);
+
+    // 2. 直接点击「我的早安曲」选中，应关闭弹窗、更新展示名称并自动停止试听
+    await tester.tap(find.text('我的早安曲'));
+    await tester.pumpAndSettle();
+    expect(find.text('我的早安曲'), findsOneWidget);
+    expect(bridge.stopPreviewCount, 2);
+
+    // 3. 再次打开弹窗试听内置铃声后点击外部关闭，应自动停止试听
+    await tester.tap(find.text('闹钟铃声'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('试听 活力脉冲'));
+    await tester.pump();
+    expect(bridge.previewHistory.last, 'bright_beacon');
+
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
+    expect(bridge.stopPreviewCount, 3);
   });
 }

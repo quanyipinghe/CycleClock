@@ -365,189 +365,281 @@ class _AlarmEditorPageState extends State<AlarmEditorPage> {
   }
 
   Future<void> _openRingtonePicker() async {
-    await showLiquidGlassSheet<void>(
-      context: context,
-      builder: (ctx) {
-        final tokens = LiquidGlassTokens.of(ctx);
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    '选择铃声',
-                    style: TextStyle(
-                      fontSize: 19,
-                      fontWeight: FontWeight.w700,
-                      color: tokens.textPrimary,
-                    ),
-                  ),
-                  TextButton.icon(
-                    onPressed: () async {
-                      try {
-                        final custom =
-                            await widget.controller.importCustomRingtone();
-                        if (custom != null && mounted) {
-                          setState(() {
-                            _ringtoneId = custom.id;
-                            _ringtoneName = custom.name;
-                            _ringtonePath = custom.filePath;
-                            _iosSoundName = custom.iosSoundName;
-                          });
-                          if (ctx.mounted) Navigator.of(ctx).pop();
-                        }
-                      } catch (e) {
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('导入音频失败：$e')),
-                          );
-                        }
-                      }
-                    },
-                    icon: Icon(
-                      Icons.audio_file_rounded,
-                      size: 18,
-                      color: tokens.accent,
-                    ),
-                    label: Text(
-                      '本地导入',
-                      style: TextStyle(
-                        color: tokens.accent,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              ...BuiltInRingtones.all.map((r) {
-                final selected = _ringtoneId == r.id && _ringtonePath == null;
-                return InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () {
-                    setState(() {
-                      _ringtoneId = r.id;
-                      _ringtoneName = r.name;
-                      _ringtonePath = null;
-                      _iosSoundName = r.iosFileName;
-                    });
-                    Navigator.of(ctx).pop();
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 12,
-                      horizontal: 6,
-                    ),
-                    child: Row(
+    // 若外部行正在试听，打开弹窗前先停止，避免与弹窗内试听状态冲突
+    if (_isPreviewing) {
+      await widget.controller.stopPreview();
+      if (mounted) {
+        setState(() => _isPreviewing = false);
+      } else {
+        _isPreviewing = false;
+      }
+    }
+    if (!mounted) return;
+
+    String? previewingId;
+    try {
+      await showLiquidGlassSheet<void>(
+        context: context,
+        builder: (ctx) {
+          final tokens = LiquidGlassTokens.of(ctx);
+          return StatefulBuilder(
+            builder: (sheetCtx, setSheetState) {
+              Future<void> togglePreview({
+                required String ringtoneId,
+                String? ringtonePath,
+              }) async {
+                if (previewingId == ringtoneId) {
+                  await widget.controller.stopPreview();
+                  previewingId = null;
+                } else {
+                  await widget.controller.startPreview(
+                    ringtoneId: ringtoneId,
+                    ringtonePath: ringtonePath,
+                    volume: _volume,
+                  );
+                  previewingId = ringtoneId;
+                }
+                if (sheetCtx.mounted) {
+                  setSheetState(() {});
+                }
+              }
+
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                        Text(
+                          '选择铃声',
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () async {
+                            if (previewingId != null) {
+                              await widget.controller.stopPreview();
+                              previewingId = null;
+                              if (sheetCtx.mounted) {
+                                setSheetState(() {});
+                              }
+                            }
+                            try {
+                              final custom = await widget.controller
+                                  .importCustomRingtone();
+                              if (custom != null && mounted) {
+                                setState(() {
+                                  _ringtoneId = custom.id;
+                                  _ringtoneName = custom.name;
+                                  _ringtonePath = custom.filePath;
+                                  _iosSoundName = custom.iosSoundName;
+                                });
+                                if (ctx.mounted) Navigator.of(ctx).pop();
+                              }
+                            } catch (e) {
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('导入音频失败：$e')),
+                                );
+                              }
+                            }
+                          },
+                          icon: Icon(
+                            Icons.audio_file_rounded,
+                            size: 18,
+                            color: tokens.accent,
+                          ),
+                          label: Text(
+                            '本地导入',
+                            style: TextStyle(
+                              color: tokens.accent,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    ...BuiltInRingtones.all.map((r) {
+                      final selected =
+                          _ringtoneId == r.id && _ringtonePath == null;
+                      final isPreviewing = previewingId == r.id;
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () {
+                          setState(() {
+                            _ringtoneId = r.id;
+                            _ringtoneName = r.name;
+                            _ringtonePath = null;
+                            _iosSoundName = r.iosFileName;
+                          });
+                          Navigator.of(ctx).pop();
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 8,
+                            horizontal: 6,
+                          ),
+                          child: Row(
                             children: [
-                              Text(
-                                r.name,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  color: selected
-                                      ? tokens.accent
-                                      : tokens.textPrimary,
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      r.name,
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w600,
+                                        color: selected
+                                            ? tokens.accent
+                                            : tokens.textPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      r.description,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: tokens.textSecondary,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                r.description,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: tokens.textSecondary,
+                              if (selected) ...[
+                                Icon(
+                                  Icons.check_circle_rounded,
+                                  color: tokens.accent,
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 4),
+                              ],
+                              // 内置铃声独立试听按钮
+                              IconButton(
+                                tooltip: isPreviewing
+                                    ? '停止试听 ${r.name}'
+                                    : '试听 ${r.name}',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () =>
+                                    togglePreview(ringtoneId: r.id),
+                                icon: Icon(
+                                  isPreviewing
+                                      ? Icons.stop_circle_rounded
+                                      : Icons.play_circle_rounded,
+                                  color: tokens.accent,
+                                  size: 26,
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        if (selected)
-                          Icon(
-                            Icons.check_circle_rounded,
-                            color: tokens.accent,
-                            size: 20,
-                          ),
-                      ],
-                    ),
-                  ),
-                );
-              }),
-              if (widget.controller.settings.customRingtones.isNotEmpty) ...[
-                Divider(height: 16, color: tokens.hairline),
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Text(
-                    '已导入的本地铃声',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: tokens.textSecondary,
-                    ),
-                  ),
-                ),
-                ...widget.controller.settings.customRingtones.map((c) {
-                  final selected = _ringtoneId == c.id;
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () {
-                      setState(() {
-                        _ringtoneId = c.id;
-                        _ringtoneName = c.name;
-                        _ringtonePath = c.filePath;
-                        _iosSoundName = c.iosSoundName;
-                      });
-                      Navigator.of(ctx).pop();
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 12,
-                        horizontal: 6,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.music_note_rounded,
-                            size: 18,
+                      );
+                    }),
+                    if (widget.controller.settings.customRingtones
+                        .isNotEmpty) ...[
+                      Divider(height: 16, color: tokens.hairline),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Text(
+                          '已导入的本地铃声',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
                             color: tokens.textSecondary,
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              c.name,
-                              style: TextStyle(
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w500,
-                                color: selected
-                                    ? tokens.accent
-                                    : tokens.textPrimary,
-                              ),
+                        ),
+                      ),
+                      ...widget.controller.settings.customRingtones.map((c) {
+                        final selected = _ringtoneId == c.id;
+                        final isPreviewing = previewingId == c.id;
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () {
+                            setState(() {
+                              _ringtoneId = c.id;
+                              _ringtoneName = c.name;
+                              _ringtonePath = c.filePath;
+                              _iosSoundName = c.iosSoundName;
+                            });
+                            Navigator.of(ctx).pop();
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 8,
+                              horizontal: 6,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.music_note_rounded,
+                                  size: 18,
+                                  color: tokens.textSecondary,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    c.name,
+                                    style: TextStyle(
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: selected
+                                          ? tokens.accent
+                                          : tokens.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                if (selected) ...[
+                                  Icon(
+                                    Icons.check_circle_rounded,
+                                    color: tokens.accent,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 4),
+                                ],
+                                // 已导入本地铃声独立试听按钮
+                                IconButton(
+                                  tooltip: isPreviewing
+                                      ? '停止试听 ${c.name}'
+                                      : '试听 ${c.name}',
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () => togglePreview(
+                                    ringtoneId: c.id,
+                                    ringtonePath: c.filePath,
+                                  ),
+                                  icon: Icon(
+                                    isPreviewing
+                                        ? Icons.stop_circle_rounded
+                                        : Icons.play_circle_rounded,
+                                    color: tokens.accent,
+                                    size: 26,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          if (selected)
-                            Icon(
-                              Icons.check_circle_rounded,
-                              color: tokens.accent,
-                              size: 20,
-                            ),
-                        ],
-                      ),
-                    ),
-                  );
-                }),
-              ],
-            ],
-          ),
-        );
-      },
-    );
+                        );
+                      }),
+                    ],
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      // 无论选中关闭、导入关闭还是点击遮罩取消，均确保停止试听
+      if (previewingId != null) {
+        await widget.controller.stopPreview();
+      }
+    }
   }
 
   @override

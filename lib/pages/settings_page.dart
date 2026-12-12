@@ -87,80 +87,127 @@ class SettingsPage extends StatelessWidget {
 
   Future<void> _pickDefaultRingtone(BuildContext context) async {
     final settings = controller.settings;
-    final picked = await showLiquidGlassSheet<String>(
-      context: context,
-      builder: (ctx) {
-        final tokens = LiquidGlassTokens.of(ctx);
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '默认内置铃声',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: tokens.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 10),
-              ...BuiltInRingtones.all.map((r) {
-                final selected = r.id == settings.defaultRingtoneId;
-                return InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () => Navigator.of(ctx).pop(r.id),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 12,
-                      horizontal: 8,
+    String? previewingId;
+    String? picked;
+    try {
+      picked = await showLiquidGlassSheet<String>(
+        context: context,
+        builder: (ctx) {
+          final tokens = LiquidGlassTokens.of(ctx);
+          return StatefulBuilder(
+            builder: (sheetCtx, setSheetState) {
+              Future<void> togglePreview(String ringtoneId) async {
+                if (previewingId == ringtoneId) {
+                  await controller.stopPreview();
+                  previewingId = null;
+                } else {
+                  await controller.startPreview(
+                    ringtoneId: ringtoneId,
+                    volume: 0.85,
+                  );
+                  previewingId = ringtoneId;
+                }
+                if (sheetCtx.mounted) {
+                  setSheetState(() {});
+                }
+              }
+
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '默认内置铃声',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.textPrimary,
+                      ),
                     ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                    const SizedBox(height: 10),
+                    ...BuiltInRingtones.all.map((r) {
+                      final selected = r.id == settings.defaultRingtoneId;
+                      final isPreviewing = previewingId == r.id;
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () => Navigator.of(ctx).pop(r.id),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 8,
+                            horizontal: 8,
+                          ),
+                          child: Row(
                             children: [
-                              Text(
-                                r.name,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: selected
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
-                                  color: selected
-                                      ? tokens.accent
-                                      : tokens.textPrimary,
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      r.name,
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: selected
+                                            ? FontWeight.w600
+                                            : FontWeight.w500,
+                                        color: selected
+                                            ? tokens.accent
+                                            : tokens.textPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      r.description,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: tokens.textSecondary,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                r.description,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: tokens.textSecondary,
+                              if (selected) ...[
+                                Icon(
+                                  Icons.check_rounded,
+                                  color: tokens.accent,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 4),
+                              ],
+                              // 独立试听按钮：点击切换播放/停止，不触发外层行选中关闭
+                              IconButton(
+                                tooltip: isPreviewing
+                                    ? '停止试听 ${r.name}'
+                                    : '试听 ${r.name}',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => togglePreview(r.id),
+                                icon: Icon(
+                                  isPreviewing
+                                      ? Icons.stop_circle_rounded
+                                      : Icons.play_circle_rounded,
+                                  color: tokens.accent,
+                                  size: 26,
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        if (selected)
-                          Icon(
-                            Icons.check_rounded,
-                            color: tokens.accent,
-                            size: 18,
-                          ),
-                      ],
-                    ),
-                  ),
-                );
-              }),
-            ],
-          ),
-        );
-      },
-    );
+                      );
+                    }),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      // 无论选中关闭还是点击遮罩/返回关闭，均确保停止试听
+      if (previewingId != null) {
+        await controller.stopPreview();
+      }
+    }
     if (picked != null) {
       await controller.updateSettings(
         settings.copyWith(defaultRingtoneId: picked),
