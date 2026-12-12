@@ -105,7 +105,8 @@ class CustomRingtone {
       id: (json['id'] as String?) ?? 'custom_0',
       name: (json['name'] as String?) ?? '自定义铃声',
       filePath: (json['filePath'] as String?) ?? '',
-      iosSoundName: (json['iosSoundName'] as String?) ?? 'morning_chime.caf',
+      iosSoundName: (json['iosSoundName'] as String?) ??
+          BuiltInRingtones.defaultIosSoundName,
     );
   }
 }
@@ -116,7 +117,7 @@ class AppSettings {
     this.themeMode = ThemeMode.system,
     this.use24HourFormat,
     this.defaultSnoozeMinutes = 9,
-    this.defaultRingtoneId = 'morning_chime',
+    this.defaultRingtoneId = BuiltInRingtones.defaultId,
     this.vacationMode = const VacationMode(),
     this.customRingtones = const [],
   });
@@ -181,8 +182,9 @@ class AppSettings {
       use24HourFormat: json['use24HourFormat'] as bool?,
       defaultSnoozeMinutes:
           ((json['defaultSnoozeMinutes'] as num?)?.toInt() ?? 9).clamp(1, 60),
-      defaultRingtoneId:
-          (json['defaultRingtoneId'] as String?) ?? 'morning_chime',
+      defaultRingtoneId: BuiltInRingtones.findById(
+        (json['defaultRingtoneId'] as String?) ?? BuiltInRingtones.defaultId,
+      ).id,
       vacationMode: VacationMode.fromJson(
         json['vacationMode'] as Map<String, dynamic>?,
       ),

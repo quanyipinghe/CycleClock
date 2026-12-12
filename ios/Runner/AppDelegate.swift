@@ -91,7 +91,7 @@ final class RollingNotificationScheduler {
     let title = (occ["title"] as? String) ?? "循时闹钟"
     let notes = (occ["notes"] as? String) ?? ""
     let ringMode = (occ["ringMode"] as? String) ?? "ringAndVibrate"
-    let iosSoundName = (occ["iosSoundName"] as? String) ?? "morning_chime.caf"
+    let iosSoundName = (occ["iosSoundName"] as? String) ?? "dawn_harp.caf"
 
     let content = UNMutableNotificationContent()
     content.title = title.isEmpty ? "循时闹钟" : title
@@ -138,7 +138,7 @@ final class AlarmAudioController {
   func startRinging(userInfo: [AnyHashable: Any]) {
     stopRinging()
     let ringMode = (userInfo["ringMode"] as? String) ?? "ringAndVibrate"
-    let ringtoneId = (userInfo["ringtoneId"] as? String) ?? "morning_chime"
+    let ringtoneId = (userInfo["ringtoneId"] as? String) ?? "dawn_harp"
     let ringtonePath = userInfo["ringtonePath"] as? String
     let targetVol = Float((userInfo["volume"] as? NSNumber)?.doubleValue ?? 0.85)
     let fadeSec = (userInfo["fadeInSeconds"] as? NSNumber)?.intValue ?? 15
@@ -230,8 +230,8 @@ final class AlarmAudioController {
     if let inSubdir = Bundle.main.url(forResource: ringtoneId, withExtension: "caf", subdirectory: "Sounds") {
       return inSubdir
     }
-    return Bundle.main.url(forResource: "morning_chime", withExtension: "caf")
-      ?? Bundle.main.url(forResource: "morning_chime", withExtension: "caf", subdirectory: "Sounds")
+    return Bundle.main.url(forResource: "dawn_harp", withExtension: "caf")
+      ?? Bundle.main.url(forResource: "dawn_harp", withExtension: "caf", subdirectory: "Sounds")
   }
 
   /// 使用原生 AVFoundation（AVAssetReader + AVAssetWriter）将 MP3/M4A/WAV
@@ -373,7 +373,7 @@ final class AlarmAudioController {
 
     case "startPreview":
       let args = call.arguments as? [String: Any]
-      let ringtoneId = (args?["ringtoneId"] as? String) ?? "morning_chime"
+      let ringtoneId = (args?["ringtoneId"] as? String) ?? "dawn_harp"
       let ringtonePath = args?["ringtonePath"] as? String
       let volume = Float((args?["volume"] as? NSNumber)?.doubleValue ?? 0.85)
       audioController.startPreview(ringtoneId: ringtoneId, ringtonePath: ringtonePath, volume: volume)
@@ -604,7 +604,7 @@ final class AlarmAudioController {
           "id": id,
           "name": displayName,
           "filePath": savedOriginal.path,
-          "iosSoundName": ok ? cafFileName : "morning_chime.caf",
+          "iosSoundName": ok ? cafFileName : "dawn_harp.caf",
         ])
       }
     } catch {

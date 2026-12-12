@@ -100,7 +100,7 @@ class AlarmForegroundService : Service() {
         val occurrenceId = intent.getStringExtra("occurrenceId") ?: ""
         val title = intent.getStringExtra("title") ?: "循时闹钟"
         val notes = intent.getStringExtra("notes") ?: ""
-        val ringtoneId = intent.getStringExtra("ringtoneId") ?: "morning_chime"
+        val ringtoneId = intent.getStringExtra("ringtoneId") ?: "dawn_harp"
         val ringtonePath = intent.getStringExtra("ringtonePath")
         val volume = intent.getFloatExtra("volume", 0.85f).coerceIn(0.1f, 1.0f)
         val fadeInSeconds = intent.getIntExtra("fadeInSeconds", 15).coerceAtLeast(0)
@@ -319,8 +319,8 @@ class AlarmForegroundService : Service() {
             snoozeNumber = nextSnoozeNum,
             title = sourceIntent.getStringExtra("title") ?: "循时闹钟",
             notes = sourceIntent.getStringExtra("notes") ?: "",
-            ringtoneId = sourceIntent.getStringExtra("ringtoneId") ?: "morning_chime",
-            ringtoneName = sourceIntent.getStringExtra("ringtoneName") ?: "清晨钟声",
+            ringtoneId = sourceIntent.getStringExtra("ringtoneId") ?: "dawn_harp",
+            ringtoneName = sourceIntent.getStringExtra("ringtoneName") ?: "晨光竖琴",
             ringtonePath = sourceIntent.getStringExtra("ringtonePath"),
             volume = sourceIntent.getFloatExtra("volume", 0.85f),
             fadeInSeconds = sourceIntent.getIntExtra("fadeInSeconds", 15),
@@ -336,7 +336,7 @@ class AlarmForegroundService : Service() {
 
     private fun resolveRawResourceId(ringtoneId: String): Int {
         val id = resources.getIdentifier(ringtoneId, "raw", packageName)
-        return if (id != 0) id else resources.getIdentifier("morning_chime", "raw", packageName)
+        return if (id != 0) id else resources.getIdentifier("dawn_harp", "raw", packageName)
     }
 
     private fun ensureChannel() {

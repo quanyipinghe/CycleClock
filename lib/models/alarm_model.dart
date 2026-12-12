@@ -282,13 +282,27 @@ class BuiltInRingtone {
   String get iosFileName => '$id.caf';
 }
 
-/// 5 款内置无版权合成铃声列表。
+/// 5 款内置悦耳合成铃声列表。
 class BuiltInRingtones {
+  static const String defaultId = 'dawn_harp';
+  static const String defaultIosSoundName = 'dawn_harp.caf';
+
+  /// 兼容历史配置：将已下线的内置铃声 ID 平滑映射到新铃声。
+  static const Map<String, String> _legacyIdMapping = {
+    'morning_chime': 'dawn_harp',
+    'bright_beacon': 'starlight_box',
+  };
+
   static const List<BuiltInRingtone> all = [
     BuiltInRingtone(
-      id: 'morning_chime',
-      name: '清晨钟声',
-      description: '清脆悠扬的五声音阶晨铃',
+      id: 'dawn_harp',
+      name: '晨光竖琴',
+      description: '晶莹温润的晨间竖琴与温暖电钢琴和弦',
+    ),
+    BuiltInRingtone(
+      id: 'starlight_box',
+      name: '星光八音盒',
+      description: '空灵清澈的八音盒与钢片琴梦幻旋律',
     ),
     BuiltInRingtone(
       id: 'soft_chord',
@@ -305,16 +319,18 @@ class BuiltInRingtones {
       name: '清脆木琴',
       description: '轻快富有节奏感的四连音木琴',
     ),
-    BuiltInRingtone(
-      id: 'bright_beacon',
-      name: '活力脉冲',
-      description: '高辨识度现代电子提示音',
-    ),
   ];
 
+  /// 判断是否为已下线的历史内置铃声 ID。
+  static bool isLegacyId(String id) => _legacyIdMapping.containsKey(id);
+
+  /// 将历史内置铃声 ID 映射为当前有效 ID。
+  static String normalizeId(String id) => _legacyIdMapping[id] ?? id;
+
   static BuiltInRingtone findById(String id) {
+    final normalized = normalizeId(id);
     return all.firstWhere(
-      (r) => r.id == id,
+      (r) => r.id == normalized,
       orElse: () => all.first,
     );
   }
@@ -347,10 +363,10 @@ class AlarmItem {
     this.monthlyWeekdayOrdinal = WeekdayOrdinal.last,
     this.monthlyWeekday = 1,
     // 响铃与提醒字段
-    this.ringtoneId = 'morning_chime',
-    this.ringtoneName = '清晨钟声',
+    this.ringtoneId = BuiltInRingtones.defaultId,
+    this.ringtoneName = '晨光竖琴',
     this.ringtonePath,
-    this.iosSoundName = 'morning_chime.caf',
+    this.iosSoundName = BuiltInRingtones.defaultIosSoundName,
     this.volume = 0.85,
     this.fadeInSeconds = 15,
     this.ringMode = RingMode.ringAndVibrate,
@@ -399,7 +415,7 @@ class AlarmItem {
   /// 本地导入铃声的沙盒文件路径（内置铃声时为 null）。
   final String? ringtonePath;
 
-  /// iOS UNNotificationSound 使用的文件名（如 morning_chime.caf 或自定义转码后的 .caf）。
+  /// iOS UNNotificationSound 使用的文件名（如 dawn_harp.caf 或自定义转码后的 .caf）。
   final String iosSoundName;
 
   /// 独立闹钟音量（0.1 - 1.0）。
@@ -561,7 +577,14 @@ class AlarmItem {
           ..sort())
         : <int>[1, 2, 3, 4, 5];
 
-    final ringtoneId = (json['ringtoneId'] as String?) ?? 'morning_chime';
+    final rawRingtoneId =
+        (json['ringtoneId'] as String?) ?? BuiltInRingtones.defaultId;
+    final rawRingtonePath = json['ringtonePath'] as String?;
+    final isBuiltInLegacy =
+        rawRingtonePath == null && BuiltInRingtones.isLegacyId(rawRingtoneId);
+    final ringtoneId = isBuiltInLegacy
+        ? BuiltInRingtones.normalizeId(rawRingtoneId)
+        : rawRingtoneId;
     final builtIn = BuiltInRingtones.findById(ringtoneId);
 
     return AlarmItem(
@@ -602,9 +625,13 @@ class AlarmItem {
       monthlyWeekday:
           ((json['monthlyWeekday'] as num?)?.toInt() ?? 1).clamp(1, 7),
       ringtoneId: ringtoneId,
-      ringtoneName: (json['ringtoneName'] as String?) ?? builtIn.name,
-      ringtonePath: json['ringtonePath'] as String?,
-      iosSoundName: (json['iosSoundName'] as String?) ?? builtIn.iosFileName,
+      ringtoneName: isBuiltInLegacy
+          ? builtIn.name
+          : ((json['ringtoneName'] as String?) ?? builtIn.name),
+      ringtonePath: rawRingtonePath,
+      iosSoundName: isBuiltInLegacy
+          ? builtIn.iosFileName
+          : ((json['iosSoundName'] as String?) ?? builtIn.iosFileName),
       volume: ((json['volume'] as num?)?.toDouble() ?? 0.85).clamp(0.1, 1.0),
       fadeInSeconds: (json['fadeInSeconds'] as num?)?.toInt() ?? 15,
       ringMode: RingMode.fromName(json['ringMode'] as String?),

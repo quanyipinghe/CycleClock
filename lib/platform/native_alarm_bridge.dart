@@ -223,7 +223,7 @@ class NativeAlarmBridge implements AlarmPlatformBridge {
           'custom_${DateTime.now().millisecondsSinceEpoch}',
       name: (result['name'] as String?) ?? '自定义铃声',
       filePath: path,
-      iosSoundName: (result['iosSoundName'] as String?) ?? 'morning_chime.caf',
+      iosSoundName: (result['iosSoundName'] as String?) ?? 'dawn_harp.caf',
     );
   }
 

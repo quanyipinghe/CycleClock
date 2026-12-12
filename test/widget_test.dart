@@ -352,16 +352,16 @@ void main() {
     await tester.pumpAndSettle();
 
     // 1. 试听第一首铃声，再切换试听另一首，再手动停止
-    await tester.tap(find.byTooltip('试听 清晨钟声'));
+    await tester.tap(find.byTooltip('试听 晨光竖琴'));
     await tester.pump();
-    expect(bridge.previewHistory, ['morning_chime']);
-    expect(find.byTooltip('停止试听 清晨钟声'), findsOneWidget);
+    expect(bridge.previewHistory, ['dawn_harp']);
+    expect(find.byTooltip('停止试听 晨光竖琴'), findsOneWidget);
 
     await tester.tap(find.byTooltip('试听 柔和和弦'));
     await tester.pump();
-    expect(bridge.previewHistory, ['morning_chime', 'soft_chord']);
+    expect(bridge.previewHistory, ['dawn_harp', 'soft_chord']);
     expect(find.byTooltip('停止试听 柔和和弦'), findsOneWidget);
-    expect(find.byTooltip('试听 清晨钟声'), findsOneWidget);
+    expect(find.byTooltip('试听 晨光竖琴'), findsOneWidget);
 
     await tester.tap(find.byTooltip('停止试听 柔和和弦'));
     await tester.pump();
@@ -428,7 +428,7 @@ void main() {
     // 先在外部行开启试听，再打开「选择铃声」弹窗：应自动停止外部试听
     await tester.tap(find.byTooltip('试听'));
     await tester.pump();
-    expect(bridge.previewHistory, ['morning_chime']);
+    expect(bridge.previewHistory, ['dawn_harp']);
 
     await tester.tap(find.text('闹钟铃声'));
     await tester.pumpAndSettle();
@@ -455,12 +455,39 @@ void main() {
     // 3. 再次打开弹窗试听内置铃声后点击外部关闭，应自动停止试听
     await tester.tap(find.text('闹钟铃声'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('试听 活力脉冲'));
+    await tester.tap(find.byTooltip('试听 星光八音盒'));
     await tester.pump();
-    expect(bridge.previewHistory.last, 'bright_beacon');
+    expect(bridge.previewHistory.last, 'starlight_box');
 
     await tester.tapAt(const Offset(20, 20));
     await tester.pumpAndSettle();
     expect(bridge.stopPreviewCount, 3);
+  });
+
+  test('已下线的旧内置铃声配置可平滑迁移至新内置铃声', () {
+    final migratedSettings = AppSettings.fromJson({
+      'defaultRingtoneId': 'morning_chime',
+    });
+    expect(migratedSettings.defaultRingtoneId, 'dawn_harp');
+
+    final migratedAlarmA = AlarmItem.fromJson({
+      'id': 'legacy_a',
+      'ringtoneId': 'morning_chime',
+      'ringtoneName': '清晨钟声',
+      'iosSoundName': 'morning_chime.caf',
+    });
+    expect(migratedAlarmA.ringtoneId, 'dawn_harp');
+    expect(migratedAlarmA.ringtoneName, '晨光竖琴');
+    expect(migratedAlarmA.iosSoundName, 'dawn_harp.caf');
+
+    final migratedAlarmB = AlarmItem.fromJson({
+      'id': 'legacy_b',
+      'ringtoneId': 'bright_beacon',
+      'ringtoneName': '活力脉冲',
+      'iosSoundName': 'bright_beacon.caf',
+    });
+    expect(migratedAlarmB.ringtoneId, 'starlight_box');
+    expect(migratedAlarmB.ringtoneName, '星光八音盒');
+    expect(migratedAlarmB.iosSoundName, 'starlight_box.caf');
   });
 }

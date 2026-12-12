@@ -168,7 +168,7 @@ class MainActivity : FlutterActivity() {
                 result.success(null)
             }
             "startPreview" -> {
-                val ringtoneId = call.argument<String>("ringtoneId") ?: "morning_chime"
+                val ringtoneId = call.argument<String>("ringtoneId") ?: "dawn_harp"
                 val ringtonePath = call.argument<String>("ringtonePath")
                 val volume = (call.argument<Double>("volume") ?: 0.85).toFloat().coerceIn(0.1f, 1.0f)
                 startPreviewPlayback(ringtoneId, ringtonePath, volume)
@@ -239,8 +239,8 @@ class MainActivity : FlutterActivity() {
             snoozeNumber = (map["snoozeNumber"] as? Number)?.toInt() ?: 0,
             title = (map["title"] as? String) ?: "循时闹钟",
             notes = (map["notes"] as? String) ?: "",
-            ringtoneId = (map["ringtoneId"] as? String) ?: "morning_chime",
-            ringtoneName = (map["ringtoneName"] as? String) ?: "清晨钟声",
+            ringtoneId = (map["ringtoneId"] as? String) ?: "dawn_harp",
+            ringtoneName = (map["ringtoneName"] as? String) ?: "晨光竖琴",
             ringtonePath = map["ringtonePath"] as? String,
             volume = ((map["volume"] as? Number)?.toFloat() ?: 0.85f).coerceIn(0.1f, 1.0f),
             fadeInSeconds = (map["fadeInSeconds"] as? Number)?.toInt() ?: 15,
@@ -267,7 +267,7 @@ class MainActivity : FlutterActivity() {
                 player.setDataSource(this, Uri.fromFile(customFile))
             } else {
                 val resId = resources.getIdentifier(ringtoneId, "raw", packageName)
-                val safeId = if (resId != 0) resId else resources.getIdentifier("morning_chime", "raw", packageName)
+                val safeId = if (resId != 0) resId else resources.getIdentifier("dawn_harp", "raw", packageName)
                 player.setDataSource(this, Uri.parse("android.resource://$packageName/$safeId"))
             }
             player.isLooping = true
@@ -432,7 +432,7 @@ class MainActivity : FlutterActivity() {
                             "id" to id,
                             "name" to displayName.substringBeforeLast('.'),
                             "filePath" to destFile.absolutePath,
-                            "iosSoundName" to "morning_chime.caf"
+                            "iosSoundName" to "dawn_harp.caf"
                         )
                     )
                 } catch (e: Exception) {
