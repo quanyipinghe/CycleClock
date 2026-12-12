@@ -70,6 +70,38 @@ enum MonthOverflowPolicy {
   }
 }
 
+/// 月/季/年自然历法周期的月内日期匹配模式。
+enum MonthlyPatternMode {
+  /// 按起始锚点的固定日号触发（默认）。
+  dayOfMonth,
+
+  /// 按当月第 N 个或最后一个星期几触发（如每月最后一个周五、第 1 个周一）。
+  weekdayOfMonth;
+
+  static MonthlyPatternMode fromName(String? value) {
+    return MonthlyPatternMode.values.firstWhere(
+      (e) => e.name == value,
+      orElse: () => MonthlyPatternMode.dayOfMonth,
+    );
+  }
+}
+
+/// 月内星期序数（第 1～4 个或最后一个，在任意自然月均 100% 存在）。
+enum WeekdayOrdinal {
+  first,
+  second,
+  third,
+  fourth,
+  last;
+
+  static WeekdayOrdinal fromName(String? value) {
+    return WeekdayOrdinal.values.firstWhere(
+      (e) => e.name == value,
+      orElse: () => WeekdayOrdinal.last,
+    );
+  }
+}
+
 /// 间隔闹钟的结束条件类型。
 enum EndConditionType {
   never,
@@ -311,6 +343,9 @@ class AlarmItem {
     this.activeWindow = const ActiveWindow(),
     this.endCondition = const EndCondition(),
     this.monthOverflowPolicy = MonthOverflowPolicy.lastDayOfMonth,
+    this.monthlyPatternMode = MonthlyPatternMode.dayOfMonth,
+    this.monthlyWeekdayOrdinal = WeekdayOrdinal.last,
+    this.monthlyWeekday = 1,
     // 响铃与提醒字段
     this.ringtoneId = 'morning_chime',
     this.ringtoneName = '清晨钟声',
@@ -351,6 +386,11 @@ class AlarmItem {
   final ActiveWindow activeWindow;
   final EndCondition endCondition;
   final MonthOverflowPolicy monthOverflowPolicy;
+  final MonthlyPatternMode monthlyPatternMode;
+  final WeekdayOrdinal monthlyWeekdayOrdinal;
+
+  /// 月内星期序数模式的目标星期：1=周一 .. 7=周日（遵循 Dart DateTime.weekday）。
+  final int monthlyWeekday;
 
   // 响铃与贪睡配置
   final String ringtoneId;
@@ -407,6 +447,9 @@ class AlarmItem {
     ActiveWindow? activeWindow,
     EndCondition? endCondition,
     MonthOverflowPolicy? monthOverflowPolicy,
+    MonthlyPatternMode? monthlyPatternMode,
+    WeekdayOrdinal? monthlyWeekdayOrdinal,
+    int? monthlyWeekday,
     String? ringtoneId,
     String? ringtoneName,
     String? ringtonePath,
@@ -442,6 +485,10 @@ class AlarmItem {
       activeWindow: activeWindow ?? this.activeWindow,
       endCondition: endCondition ?? this.endCondition,
       monthOverflowPolicy: monthOverflowPolicy ?? this.monthOverflowPolicy,
+      monthlyPatternMode: monthlyPatternMode ?? this.monthlyPatternMode,
+      monthlyWeekdayOrdinal:
+          monthlyWeekdayOrdinal ?? this.monthlyWeekdayOrdinal,
+      monthlyWeekday: monthlyWeekday ?? this.monthlyWeekday,
       ringtoneId: ringtoneId ?? this.ringtoneId,
       ringtoneName: ringtoneName ?? this.ringtoneName,
       ringtonePath:
@@ -481,6 +528,9 @@ class AlarmItem {
         'activeWindow': activeWindow.toJson(),
         'endCondition': endCondition.toJson(),
         'monthOverflowPolicy': monthOverflowPolicy.name,
+        'monthlyPatternMode': monthlyPatternMode.name,
+        'monthlyWeekdayOrdinal': monthlyWeekdayOrdinal.name,
+        'monthlyWeekday': monthlyWeekday,
         'ringtoneId': ringtoneId,
         'ringtoneName': ringtoneName,
         'ringtonePath': ringtonePath,
@@ -543,6 +593,14 @@ class AlarmItem {
       monthOverflowPolicy: MonthOverflowPolicy.fromName(
         json['monthOverflowPolicy'] as String?,
       ),
+      monthlyPatternMode: MonthlyPatternMode.fromName(
+        json['monthlyPatternMode'] as String?,
+      ),
+      monthlyWeekdayOrdinal: WeekdayOrdinal.fromName(
+        json['monthlyWeekdayOrdinal'] as String?,
+      ),
+      monthlyWeekday:
+          ((json['monthlyWeekday'] as num?)?.toInt() ?? 1).clamp(1, 7),
       ringtoneId: ringtoneId,
       ringtoneName: (json['ringtoneName'] as String?) ?? builtIn.name,
       ringtonePath: json['ringtonePath'] as String?,

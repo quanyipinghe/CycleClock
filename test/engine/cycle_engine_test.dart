@@ -1,4 +1,5 @@
 import 'package:cycle_clock/engine/cycle_engine.dart';
+import 'package:cycle_clock/l10n/app_strings.dart';
 import 'package:cycle_clock/models/alarm_model.dart';
 import 'package:cycle_clock/models/app_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +19,9 @@ void main() {
     EndCondition endCondition = const EndCondition(),
     MonthOverflowPolicy monthOverflowPolicy =
         MonthOverflowPolicy.lastDayOfMonth,
+    MonthlyPatternMode monthlyPatternMode = MonthlyPatternMode.dayOfMonth,
+    WeekdayOrdinal monthlyWeekdayOrdinal = WeekdayOrdinal.last,
+    int monthlyWeekday = 1,
     int? skipNextTargetMs,
     int? activeSnoozeUntilMs,
     int activeSnoozeCount = 0,
@@ -38,6 +42,9 @@ void main() {
       activeWindow: activeWindow,
       endCondition: endCondition,
       monthOverflowPolicy: monthOverflowPolicy,
+      monthlyPatternMode: monthlyPatternMode,
+      monthlyWeekdayOrdinal: monthlyWeekdayOrdinal,
+      monthlyWeekday: monthlyWeekday,
       skipNextTargetMs: skipNextTargetMs,
       activeSnoozeUntilMs: activeSnoozeUntilMs,
       activeSnoozeCount: activeSnoozeCount,
@@ -214,6 +221,100 @@ void main() {
         DateTime(2026, 7, 15, 12, 0),
         DateTime(2026, 10, 15, 12, 0),
       ]);
+    });
+
+    test('月内星期序数：每月最后一个周五（跨大月、小月、平年 2 月及跨年）', () {
+      final alarm = makeAlarm(
+        anchorTime: DateTime(2026, 12, 12, 9, 30),
+        intervalValue: 1,
+        intervalUnit: IntervalUnit.month,
+        monthlyPatternMode: MonthlyPatternMode.weekdayOfMonth,
+        monthlyWeekdayOrdinal: WeekdayOrdinal.last,
+        monthlyWeekday: DateTime.friday,
+      );
+      final list = CycleEngine.previewMainTriggers(
+        alarm,
+        DateTime(2026, 12, 12, 9, 30),
+        count: 4,
+      );
+      expect(list, [
+        DateTime(2026, 12, 25, 9, 30), // 2026-12-31 为周四，最后一个周五为 12-25
+        DateTime(2027, 1, 29, 9, 30), // 2027-01-31 为周日，最后一个周五为 01-29
+        DateTime(2027, 2, 26, 9, 30), // 2027-02-28 为周日，最后一个周五为 02-26
+        DateTime(2027, 3, 26, 9, 30), // 2027-03-31 为周三，最后一个周五为 03-26
+      ]);
+      expect(AppStrings.describeRule(alarm), '每 1 个月 · 最后一个周五');
+    });
+
+    test('月内星期序数：第 1 个周一且锚点晚于首月目标日时自动跳过，不消耗重复次数', () {
+      // 2026-12 第 1 个周一是 12-07，早于锚点 12-12
+      final alarm = makeAlarm(
+        anchorTime: DateTime(2026, 12, 12, 8, 0),
+        intervalValue: 1,
+        intervalUnit: IntervalUnit.month,
+        monthlyPatternMode: MonthlyPatternMode.weekdayOfMonth,
+        monthlyWeekdayOrdinal: WeekdayOrdinal.first,
+        monthlyWeekday: DateTime.monday,
+        endCondition: const EndCondition(
+          type: EndConditionType.afterCount,
+          maxCount: 3,
+        ),
+      );
+      final list = CycleEngine.previewMainTriggers(
+        alarm,
+        DateTime(2026, 12, 1, 0, 0),
+        count: 5,
+      );
+      expect(list, [
+        DateTime(2027, 1, 4, 8, 0),
+        DateTime(2027, 2, 1, 8, 0),
+        DateTime(2027, 3, 1, 8, 0),
+      ]);
+    });
+
+    test('月内星期序数：按季度（第 2 个周三）与按年（每年 5 月第 2 个周日）', () {
+      final quarterly = makeAlarm(
+        anchorTime: DateTime(2026, 1, 1, 10, 0),
+        intervalValue: 1,
+        intervalUnit: IntervalUnit.quarter,
+        monthlyPatternMode: MonthlyPatternMode.weekdayOfMonth,
+        monthlyWeekdayOrdinal: WeekdayOrdinal.second,
+        monthlyWeekday: DateTime.wednesday,
+      );
+      expect(
+        CycleEngine.previewMainTriggers(
+          quarterly,
+          DateTime(2026, 1, 1, 0, 0),
+          count: 4,
+        ),
+        [
+          DateTime(2026, 1, 14, 10, 0),
+          DateTime(2026, 4, 8, 10, 0),
+          DateTime(2026, 7, 8, 10, 0),
+          DateTime(2026, 10, 14, 10, 0),
+        ],
+      );
+
+      final yearly = makeAlarm(
+        anchorTime: DateTime(2026, 5, 1, 9, 0),
+        intervalValue: 1,
+        intervalUnit: IntervalUnit.year,
+        monthlyPatternMode: MonthlyPatternMode.weekdayOfMonth,
+        monthlyWeekdayOrdinal: WeekdayOrdinal.second,
+        monthlyWeekday: DateTime.sunday,
+      );
+      expect(
+        CycleEngine.previewMainTriggers(
+          yearly,
+          DateTime(2026, 5, 1, 0, 0),
+          count: 3,
+        ),
+        [
+          DateTime(2026, 5, 10, 9, 0),
+          DateTime(2027, 5, 9, 9, 0),
+          DateTime(2028, 5, 14, 9, 0),
+        ],
+      );
     });
 
     test('结束条件：重复 N 次与截止日期', () {

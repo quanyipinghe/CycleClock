@@ -39,6 +39,9 @@ class _AlarmEditorPageState extends State<AlarmEditorPage> {
   late ActiveWindow _activeWindow;
   late EndCondition _endCondition;
   late MonthOverflowPolicy _monthOverflowPolicy;
+  late MonthlyPatternMode _monthlyPatternMode;
+  late WeekdayOrdinal _monthlyWeekdayOrdinal;
+  late int _monthlyWeekday;
 
   late TextEditingController _titleCtrl;
   late TextEditingController _notesCtrl;
@@ -77,6 +80,9 @@ class _AlarmEditorPageState extends State<AlarmEditorPage> {
       _activeWindow = existing.activeWindow;
       _endCondition = existing.endCondition;
       _monthOverflowPolicy = existing.monthOverflowPolicy;
+      _monthlyPatternMode = existing.monthlyPatternMode;
+      _monthlyWeekdayOrdinal = existing.monthlyWeekdayOrdinal;
+      _monthlyWeekday = existing.monthlyWeekday;
       _ringtoneId = existing.ringtoneId;
       _ringtoneName = existing.ringtoneName;
       _ringtonePath = existing.ringtonePath;
@@ -109,6 +115,9 @@ class _AlarmEditorPageState extends State<AlarmEditorPage> {
       _activeWindow = const ActiveWindow();
       _endCondition = const EndCondition();
       _monthOverflowPolicy = MonthOverflowPolicy.lastDayOfMonth;
+      _monthlyPatternMode = MonthlyPatternMode.dayOfMonth;
+      _monthlyWeekdayOrdinal = WeekdayOrdinal.last;
+      _monthlyWeekday = defaultNext.weekday;
       _ringtoneId = builtIn.id;
       _ringtoneName = builtIn.name;
       _ringtonePath = null;
@@ -171,6 +180,9 @@ class _AlarmEditorPageState extends State<AlarmEditorPage> {
       activeWindow: _activeWindow,
       endCondition: _endCondition,
       monthOverflowPolicy: _monthOverflowPolicy,
+      monthlyPatternMode: _monthlyPatternMode,
+      monthlyWeekdayOrdinal: _monthlyWeekdayOrdinal,
+      monthlyWeekday: _monthlyWeekday,
       ringtoneId: _ringtoneId,
       ringtoneName: _ringtoneName,
       ringtonePath: _ringtonePath,
@@ -832,7 +844,7 @@ class _AlarmEditorPageState extends State<AlarmEditorPage> {
           if (_intervalUnit.isCalendarMonthBased) ...[
             Divider(height: 26, color: tokens.hairline),
             Text(
-              '月末 / 闰年边界处理',
+              '月内日期规则',
               style: TextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w600,
@@ -840,22 +852,104 @@ class _AlarmEditorPageState extends State<AlarmEditorPage> {
               ),
             ),
             const SizedBox(height: 10),
-            LiquidGlassSegmentedControl<MonthOverflowPolicy>(
+            LiquidGlassSegmentedControl<MonthlyPatternMode>(
               segments: const [
                 (
-                  value: MonthOverflowPolicy.lastDayOfMonth,
-                  label: '当月最后一天',
+                  value: MonthlyPatternMode.dayOfMonth,
+                  label: '按固定日期',
                   icon: null,
                 ),
                 (
-                  value: MonthOverflowPolicy.firstDayOfNextMonth,
-                  label: '顺延至下月 1 日',
+                  value: MonthlyPatternMode.weekdayOfMonth,
+                  label: '按星期序数',
                   icon: null,
                 ),
               ],
-              selected: _monthOverflowPolicy,
-              onChanged: (v) => setState(() => _monthOverflowPolicy = v),
+              selected: _monthlyPatternMode,
+              onChanged: (v) => setState(() => _monthlyPatternMode = v),
             ),
+            if (_monthlyPatternMode == MonthlyPatternMode.dayOfMonth) ...[
+              const SizedBox(height: 14),
+              Text(
+                '月末 / 闰年边界处理',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 10),
+              LiquidGlassSegmentedControl<MonthOverflowPolicy>(
+                segments: const [
+                  (
+                    value: MonthOverflowPolicy.lastDayOfMonth,
+                    label: '当月最后一天',
+                    icon: null,
+                  ),
+                  (
+                    value: MonthOverflowPolicy.firstDayOfNextMonth,
+                    label: '顺延至下月 1 日',
+                    icon: null,
+                  ),
+                ],
+                selected: _monthOverflowPolicy,
+                onChanged: (v) => setState(() => _monthOverflowPolicy = v),
+              ),
+            ] else ...[
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: WeekdayOrdinal.values.map((ordinal) {
+                  return LiquidGlassChip(
+                    label: AppStrings.weekdayOrdinalLabel(ordinal),
+                    selected: _monthlyWeekdayOrdinal == ordinal,
+                    onTap: () =>
+                        setState(() => _monthlyWeekdayOrdinal = ordinal),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: List.generate(7, (idx) {
+                  final day = idx + 1;
+                  final selected = _monthlyWeekday == day;
+                  return GestureDetector(
+                    onTap: () => setState(() => _monthlyWeekday = day),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      width: 40,
+                      height: 40,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: selected ? tokens.accent : tokens.surfaceSubtle,
+                        border: Border.all(
+                          color: selected ? tokens.accent : tokens.hairline,
+                        ),
+                      ),
+                      child: Text(
+                        AppStrings.weekdayShort[idx],
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: selected ? Colors.white : tokens.textPrimary,
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                '从起始锚点所在月份起，按「${AppStrings.monthlyWeekdayRuleLabel(_monthlyWeekdayOrdinal, _monthlyWeekday)}」推算，早于锚点的首月将自动跳过。',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: tokens.textSecondary,
+                ),
+              ),
+            ],
           ],
           Divider(height: 26, color: tokens.hairline),
           Row(

@@ -56,6 +56,26 @@ class AppStrings {
     }
   }
 
+  static String weekdayOrdinalLabel(WeekdayOrdinal ordinal) {
+    switch (ordinal) {
+      case WeekdayOrdinal.first:
+        return '第 1 个';
+      case WeekdayOrdinal.second:
+        return '第 2 个';
+      case WeekdayOrdinal.third:
+        return '第 3 个';
+      case WeekdayOrdinal.fourth:
+        return '第 4 个';
+      case WeekdayOrdinal.last:
+        return '最后一个';
+    }
+  }
+
+  static String monthlyWeekdayRuleLabel(WeekdayOrdinal ordinal, int weekday) {
+    final wd = weekdayShort[(weekday - 1).clamp(0, 6)];
+    return '${weekdayOrdinalLabel(ordinal)}$wd';
+  }
+
   static String pad2(int n) => n.toString().padLeft(2, '0');
 
   /// 按 12/24 小时制格式化时分。
@@ -122,6 +142,15 @@ class AppStrings {
 
     final base = '每 ${alarm.intervalValue} ${unitLabel(alarm.intervalUnit)}';
     final extras = <String>[];
+    if (alarm.intervalUnit.isCalendarMonthBased &&
+        alarm.monthlyPatternMode == MonthlyPatternMode.weekdayOfMonth) {
+      extras.add(
+        monthlyWeekdayRuleLabel(
+          alarm.monthlyWeekdayOrdinal,
+          alarm.monthlyWeekday,
+        ),
+      );
+    }
     if (alarm.activeWindow.enabled) {
       extras.add(
         '${formatMinutesOfDay(alarm.activeWindow.startMinutes)}-${formatMinutesOfDay(alarm.activeWindow.endMinutes)}',

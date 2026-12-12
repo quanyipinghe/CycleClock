@@ -103,35 +103,62 @@ class CycleEngine {
           anchor.minute,
         );
       case IntervalUnit.month:
-        return _addCalendarMonths(
-          anchor,
-          step,
-          alarm.monthOverflowPolicy,
-        );
+        return _addCalendarMonths(anchor, step, alarm);
       case IntervalUnit.quarter:
-        return _addCalendarMonths(
-          anchor,
-          step * 3,
-          alarm.monthOverflowPolicy,
-        );
+        return _addCalendarMonths(anchor, step * 3, alarm);
       case IntervalUnit.year:
-        return _addCalendarMonths(
-          anchor,
-          step * 12,
-          alarm.monthOverflowPolicy,
-        );
+        return _addCalendarMonths(anchor, step * 12, alarm);
     }
   }
 
-  /// 按自然历法增加 [monthsToAdd] 个月，并根据 [policy] 处理 29/30/31 日溢出。
+  /// 计算指定年月中「第 N 个 / 最后一个星期几」对应的具体日期时间。
+  static DateTime resolveWeekdayOfMonth(
+    int year,
+    int month,
+    WeekdayOrdinal ordinal,
+    int weekday,
+    int hour,
+    int minute,
+  ) {
+    final targetWeekday = weekday.clamp(1, 7);
+    final maxDay = daysInMonth(year, month);
+    final int day;
+
+    if (ordinal == WeekdayOrdinal.last) {
+      final lastWeekday = DateTime(year, month, maxDay).weekday;
+      final diff = (lastWeekday - targetWeekday + 7) % 7;
+      day = maxDay - diff;
+    } else {
+      final firstWeekday = DateTime(year, month, 1).weekday;
+      final offset = (targetWeekday - firstWeekday + 7) % 7;
+      final nth = ordinal.index + 1; // first=1 .. fourth=4
+      day = 1 + offset + (nth - 1) * 7;
+    }
+
+    return DateTime(year, month, day, hour, minute);
+  }
+
+  /// 按自然历法增加 [monthsToAdd] 个月，支持固定日期（含月末溢出策略）与月内星期序数两种模式。
   static DateTime _addCalendarMonths(
     DateTime anchor,
     int monthsToAdd,
-    MonthOverflowPolicy policy,
+    AlarmItem alarm,
   ) {
     final totalMonths = (anchor.year * 12 + (anchor.month - 1)) + monthsToAdd;
     final targetYear = totalMonths ~/ 12;
     final targetMonth = (totalMonths % 12) + 1;
+
+    if (alarm.monthlyPatternMode == MonthlyPatternMode.weekdayOfMonth) {
+      return resolveWeekdayOfMonth(
+        targetYear,
+        targetMonth,
+        alarm.monthlyWeekdayOrdinal,
+        alarm.monthlyWeekday,
+        anchor.hour,
+        anchor.minute,
+      );
+    }
+
     final maxDay = daysInMonth(targetYear, targetMonth);
 
     if (anchor.day <= maxDay) {
@@ -145,7 +172,7 @@ class CycleEngine {
     }
 
     // 目标月份天数不足（如 1/31 -> 2 月，或闰年 2/29 -> 平年 2 月）
-    if (policy == MonthOverflowPolicy.firstDayOfNextMonth) {
+    if (alarm.monthOverflowPolicy == MonthOverflowPolicy.firstDayOfNextMonth) {
       return DateTime(
         targetYear,
         targetMonth + 1,
@@ -328,11 +355,14 @@ class CycleEngine {
           )
         : null;
 
-    // 当存在“重复 N 次后结束”且启用了生效时段时，需要从 step 0 起统计已发生的有效触发次数；
+    final usesWeekdayOfMonth = alarm.intervalUnit.isCalendarMonthBased &&
+        alarm.monthlyPatternMode == MonthlyPatternMode.weekdayOfMonth;
+
+    // 当存在“重复 N 次后结束”且启用了生效时段或月内星期序数时，需要从 step 0 起统计已发生的有效触发次数；
     // 否则可以使用 O(1) 步长快进，大幅提升历史锚点计算性能。
     final needsExactCountFromAnchor =
         endCond.type == EndConditionType.afterCount &&
-            alarm.activeWindow.enabled;
+            (alarm.activeWindow.enabled || usesWeekdayOfMonth);
 
     var stepIndex = needsExactCountFromAnchor
         ? 0
@@ -346,6 +376,11 @@ class CycleEngine {
     for (var iter = 0; iter < maxIterations && results.length < count; iter++) {
       final candidate = computeIntervalStep(alarm, stepIndex);
       stepIndex++;
+
+      // 月内星期序数模式下，锚点所在月的目标星期几可能早于锚点本身，跳过且不计入次数
+      if (usesWeekdayOfMonth && candidate.isBefore(anchor)) {
+        continue;
+      }
 
       // 超过截止日期，立即结束
       if (untilLimit != null && candidate.isAfter(untilLimit)) {

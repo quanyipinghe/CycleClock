@@ -74,4 +74,40 @@ void main() {
     final parsed = repo.parseImportJson(validJson);
     expect(parsed.alarms, isEmpty);
   });
+
+  test('月内星期序数字段持久化往返与旧版 JSON 向后兼容', () async {
+    final now = DateTime(2026, 12, 12, 9, 0);
+    final alarm = AlarmItem(
+      id: 'monthly_wd',
+      createdAt: now,
+      updatedAt: now,
+      title: '月末例会',
+      mode: AlarmMode.interval,
+      anchorTime: now,
+      intervalValue: 1,
+      intervalUnit: IntervalUnit.month,
+      monthlyPatternMode: MonthlyPatternMode.weekdayOfMonth,
+      monthlyWeekdayOrdinal: WeekdayOrdinal.last,
+      monthlyWeekday: DateTime.friday,
+    );
+    await repo.save(CycleClockStoreData(alarms: [alarm]));
+
+    final loaded = await repo.load();
+    expect(loaded.alarms.length, 1);
+    final restored = loaded.alarms.first;
+    expect(restored.monthlyPatternMode, MonthlyPatternMode.weekdayOfMonth);
+    expect(restored.monthlyWeekdayOrdinal, WeekdayOrdinal.last);
+    expect(restored.monthlyWeekday, DateTime.friday);
+
+    // 模拟不含新字段的旧版 JSON
+    final legacy = AlarmItem.fromJson({
+      'id': 'legacy_1',
+      'mode': 'interval',
+      'intervalValue': 1,
+      'intervalUnit': 'month',
+    });
+    expect(legacy.monthlyPatternMode, MonthlyPatternMode.dayOfMonth);
+    expect(legacy.monthlyWeekdayOrdinal, WeekdayOrdinal.last);
+    expect(legacy.monthlyWeekday, 1);
+  });
 }

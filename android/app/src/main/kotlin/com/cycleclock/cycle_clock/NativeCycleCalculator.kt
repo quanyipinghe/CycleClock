@@ -190,6 +190,11 @@ object NativeCycleCalculator {
         val iv = alarm.optInt("intervalValue", 1).coerceAtLeast(1)
         val unit = alarm.optString("intervalUnit", "day")
         val policy = alarm.optString("monthOverflowPolicy", "lastDayOfMonth")
+        val monthlyPatternMode = alarm.optString("monthlyPatternMode", "dayOfMonth")
+        val monthlyWeekdayOrdinal = alarm.optString("monthlyWeekdayOrdinal", "last")
+        val monthlyWeekday = alarm.optInt("monthlyWeekday", 1).coerceIn(1, 7)
+        val isCalendarMonthBased = unit == "month" || unit == "quarter" || unit == "year"
+        val usesWeekdayOfMonth = isCalendarMonthBased && monthlyPatternMode == "weekdayOfMonth"
         val window = alarm.optJSONObject("activeWindow")
         val winEnabled = window?.optBoolean("enabled", false) ?: false
         val winStart = window?.optInt("startMinutes", 540) ?: 540
@@ -215,16 +220,29 @@ object NativeCycleCalculator {
             set(Calendar.MILLISECOND, 0)
         }
 
-        val needsExactCount = endType == "afterCount" && winEnabled
+        val needsExactCount = endType == "afterCount" && (winEnabled || usesWeekdayOfMonth)
         var stepIndex = if (needsExactCount) 0L else estimateStep(anchorCal, afterMs, iv, unit)
         var validCount = 0L
         val results = mutableListOf<Long>()
 
         for (iter in 0 until 50000) {
             if (results.size >= count) break
-            val candidateCal = computeStepCalendar(anchorCal, stepIndex, iv, unit, policy)
+            val candidateCal = computeStepCalendar(
+                anchorCal,
+                stepIndex,
+                iv,
+                unit,
+                policy,
+                monthlyPatternMode,
+                monthlyWeekdayOrdinal,
+                monthlyWeekday
+            )
             val candidateMs = candidateCal.timeInMillis
             stepIndex++
+
+            if (usesWeekdayOfMonth && candidateMs < anchorCal.timeInMillis) {
+                continue
+            }
 
             if (untilMs != null && candidateMs > untilMs) break
 
@@ -261,7 +279,10 @@ object NativeCycleCalculator {
         stepIndex: Long,
         iv: Int,
         unit: String,
-        policy: String
+        policy: String,
+        monthlyPatternMode: String,
+        monthlyWeekdayOrdinal: String,
+        monthlyWeekday: Int
     ): Calendar {
         val step = (stepIndex * iv).toInt()
         val cal = anchor.clone() as Calendar
@@ -269,24 +290,77 @@ object NativeCycleCalculator {
             "hour" -> cal.add(Calendar.HOUR_OF_DAY, step)
             "day" -> cal.add(Calendar.DAY_OF_MONTH, step)
             "week" -> cal.add(Calendar.DAY_OF_MONTH, step * 7)
-            "month" -> return addCalendarMonths(anchor, step, policy)
-            "quarter" -> return addCalendarMonths(anchor, step * 3, policy)
-            "year" -> return addCalendarMonths(anchor, step * 12, policy)
+            "month" -> return addCalendarMonths(
+                anchor,
+                step,
+                policy,
+                monthlyPatternMode,
+                monthlyWeekdayOrdinal,
+                monthlyWeekday
+            )
+            "quarter" -> return addCalendarMonths(
+                anchor,
+                step * 3,
+                policy,
+                monthlyPatternMode,
+                monthlyWeekdayOrdinal,
+                monthlyWeekday
+            )
+            "year" -> return addCalendarMonths(
+                anchor,
+                step * 12,
+                policy,
+                monthlyPatternMode,
+                monthlyWeekdayOrdinal,
+                monthlyWeekday
+            )
         }
         return cal
     }
 
-    private fun addCalendarMonths(anchor: Calendar, monthsToAdd: Int, policy: String): Calendar {
+    private fun addCalendarMonths(
+        anchor: Calendar,
+        monthsToAdd: Int,
+        policy: String,
+        monthlyPatternMode: String,
+        monthlyWeekdayOrdinal: String,
+        monthlyWeekday: Int
+    ): Calendar {
         val totalMonths = anchor.get(Calendar.YEAR) * 12 + anchor.get(Calendar.MONTH) + monthsToAdd
         val targetYear = totalMonths / 12
         val targetMonth = totalMonths % 12
-        val anchorDay = anchor.get(Calendar.DAY_OF_MONTH)
+        val hour = anchor.get(Calendar.HOUR_OF_DAY)
+        val minute = anchor.get(Calendar.MINUTE)
 
         val probe = Calendar.getInstance().apply {
             clear()
-            set(targetYear, targetMonth, 1, anchor.get(Calendar.HOUR_OF_DAY), anchor.get(Calendar.MINUTE), 0)
+            set(targetYear, targetMonth, 1, hour, minute, 0)
         }
         val maxDay = probe.getActualMaximum(Calendar.DAY_OF_MONTH)
+
+        if (monthlyPatternMode == "weekdayOfMonth") {
+            val day = if (monthlyWeekdayOrdinal == "last") {
+                probe.set(Calendar.DAY_OF_MONTH, maxDay)
+                val lastWd = toIsoWeekday(probe.get(Calendar.DAY_OF_WEEK))
+                val diff = (lastWd - monthlyWeekday + 7) % 7
+                maxDay - diff
+            } else {
+                val firstWd = toIsoWeekday(probe.get(Calendar.DAY_OF_WEEK))
+                val offset = (monthlyWeekday - firstWd + 7) % 7
+                val nth = when (monthlyWeekdayOrdinal) {
+                    "first" -> 1
+                    "second" -> 2
+                    "third" -> 3
+                    "fourth" -> 4
+                    else -> 1
+                }
+                1 + offset + (nth - 1) * 7
+            }
+            probe.set(Calendar.DAY_OF_MONTH, day)
+            return probe
+        }
+
+        val anchorDay = anchor.get(Calendar.DAY_OF_MONTH)
         if (anchorDay <= maxDay) {
             probe.set(Calendar.DAY_OF_MONTH, anchorDay)
         } else if (policy == "firstDayOfNextMonth") {
