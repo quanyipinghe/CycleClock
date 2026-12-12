@@ -7,8 +7,9 @@
 #   3. 将产物归集至 dist/ 目录，并在打包完成后自动打开该文件夹
 #
 # 用法示例：
-#   ./scripts/build_release.sh                  # 默认同时打 Android Release APK + 无签名 iOS IPA
-#   ./scripts/build_release.sh --target apk     # 仅打 Android Release APK
+#   ./scripts/build_release.sh                  # 默认打 arm64 Android Release APK + 无签名 iOS IPA
+#   ./scripts/build_release.sh --target apk     # 仅打 arm64 Android Release APK
+#   ./scripts/build_release.sh --target apk --abi all  # 打包含全架构的通用 APK
 #   ./scripts/build_release.sh --target apk --debug
 #   ./scripts/build_release.sh --target ipa     # 仅打无签名 iOS IPA
 #   ./scripts/build_release.sh --no-open        # 打包完成后不自动打开文件夹
@@ -19,6 +20,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST_DIR="${ROOT_DIR}/dist"
 
 TARGET="all"
+ABI="arm64"
 DEBUG_MODE=false
 NO_OPEN=false
 
@@ -28,6 +30,7 @@ usage() {
 
 选项:
   --target <all|apk|ipa>  打包目标（默认: all）
+  --abi <arm64|all>       Android 目标架构（默认: arm64，体积最小）
   --debug                 仅对 Android APK 生效，构建 debug 包而非 release 包
   --no-open               打包完成后不自动打开输出目录
   -h, --help              显示此帮助信息
@@ -42,6 +45,14 @@ while [[ $# -gt 0 ]]; do
         exit 1
       fi
       TARGET="$2"
+      shift 2
+      ;;
+    --abi)
+      if [[ $# -lt 2 ]]; then
+        echo "错误: --abi 缺少参数值（arm64 | all）" >&2
+        exit 1
+      fi
+      ABI="$2"
       shift 2
       ;;
     --debug)
@@ -69,6 +80,11 @@ if [[ "${TARGET}" != "all" && "${TARGET}" != "apk" && "${TARGET}" != "ipa" ]]; t
   exit 1
 fi
 
+if [[ "${ABI}" != "arm64" && "${ABI}" != "all" ]]; then
+  echo "错误: --abi 仅支持 arm64 / all，当前为 '${ABI}'" >&2
+  exit 1
+fi
+
 # 优先使用 FVM 管理的 Flutter SDK
 if command -v fvm >/dev/null 2>&1; then
   FLUTTER_CMD=(fvm flutter)
@@ -89,6 +105,8 @@ build_apk() {
   local mode_flag="--release"
   local apk_name="app-release.apk"
   local mode_label="release"
+  local abi_label="arm64"
+  local extra_flags=()
 
   if [[ "${DEBUG_MODE}" == true ]]; then
     mode_flag="--debug"
@@ -96,9 +114,15 @@ build_apk() {
     mode_label="debug"
   fi
 
+  if [[ "${ABI}" == "arm64" ]]; then
+    extra_flags=(--target-platform android-arm64)
+  else
+    abi_label="universal"
+  fi
+
   echo ""
-  echo ">>> 执行命令: ${FLUTTER_CMD[*]} build apk ${mode_flag}"
-  (cd "${ROOT_DIR}" && "${FLUTTER_CMD[@]}" build apk "${mode_flag}")
+  echo ">>> 执行命令: ${FLUTTER_CMD[*]} build apk ${mode_flag}${extra_flags[*]:+ ${extra_flags[*]}}"
+  (cd "${ROOT_DIR}" && "${FLUTTER_CMD[@]}" build apk "${mode_flag}" ${extra_flags[@]+"${extra_flags[@]}"})
 
   local src_apk="${ROOT_DIR}/build/app/outputs/flutter-apk/${apk_name}"
   if [[ ! -f "${src_apk}" ]]; then
@@ -107,7 +131,7 @@ build_apk() {
   fi
 
   mkdir -p "${DIST_DIR}"
-  local dest_apk="${DIST_DIR}/CycleClock_${mode_label}_$(timestamp_tag).apk"
+  local dest_apk="${DIST_DIR}/CycleClock_${mode_label}_${abi_label}_$(timestamp_tag).apk"
   cp "${src_apk}" "${dest_apk}"
   BUILT_FILES+=("${dest_apk}")
   echo "✓ Android APK 已输出: ${dest_apk}"
