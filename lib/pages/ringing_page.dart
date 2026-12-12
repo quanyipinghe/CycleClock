@@ -1,8 +1,9 @@
-/// 循时（CycleClock）全屏响铃触发页。
-/// 对标 iOS 闹钟大尺寸「稍后提醒」按钮与防误触滑动关闭体验。
+/// 循时（CycleClock）iOS 26 Liquid Glass 全屏响铃触发页。
+/// 呼吸感暖橙极光背景 + 液态玻璃大尺寸「稍后提醒」按钮 + 防误触玻璃滑动关闭条。
 library;
 
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
@@ -28,9 +29,11 @@ class RingingPage extends StatefulWidget {
   State<RingingPage> createState() => _RingingPageState();
 }
 
-class _RingingPageState extends State<RingingPage> {
+class _RingingPageState extends State<RingingPage>
+    with SingleTickerProviderStateMixin {
   late DateTime _clockNow;
   Timer? _timer;
+  late AnimationController _pulseCtrl;
   double _slideProgress = 0.0;
 
   @override
@@ -42,11 +45,16 @@ class _RingingPageState extends State<RingingPage> {
         setState(() => _clockNow = DateTime.now());
       }
     });
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2600),
+    )..repeat(reverse: true);
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _pulseCtrl.dispose();
     super.dispose();
   }
 
@@ -84,145 +92,257 @@ class _RingingPageState extends State<RingingPage> {
     final title =
         (alarm == null || alarm.title.trim().isEmpty) ? '循时闹钟' : alarm.title;
     final notes = alarm?.notes.trim() ?? '';
-    final snoozeMinutes =
-        alarm?.snooze.intervalMinutes ?? widget.controller.settings.defaultSnoozeMinutes;
+    final snoozeMinutes = alarm?.snooze.intervalMinutes ??
+        widget.controller.settings.defaultSnoozeMinutes;
+
+    const amber = Color(0xFFFF9F0A);
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0A0C10),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-          child: Column(
-            children: [
-              const Spacer(flex: 2),
-              if (widget.event.isSnooze)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFF8547).withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    '稍后提醒 · 第 ${widget.event.snoozeNumber} 次',
-                    style: const TextStyle(
-                      color: Color(0xFFFF8547),
-                      fontWeight: FontWeight.w600,
+      backgroundColor: const Color(0xFF040508),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // 呼吸感暖橙氛围极光背景
+          AnimatedBuilder(
+            animation: _pulseCtrl,
+            builder: (context, _) {
+              final v = _pulseCtrl.value;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned(
+                    top: -90 + 24 * v,
+                    left: -60,
+                    right: -60,
+                    child: Container(
+                      height: 440,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            amber.withValues(alpha: 0.24 + 0.14 * v),
+                            const Color(0xFFFF6B00).withValues(alpha: 0.08),
+                            Colors.transparent,
+                          ],
+                          stops: const [0.0, 0.52, 1.0],
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              const SizedBox(height: 16),
-              Text(
-                AppStrings.formatHourMinute(
-                  _clockNow.hour,
-                  _clockNow.minute,
-                  use24h: use24h,
-                ),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 72,
-                  fontWeight: FontWeight.w700,
-                  height: 1.0,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                AppStrings.formatFullDateTime(_clockNow, use24h: use24h),
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.65),
-                  fontSize: 15,
-                ),
-              ),
-              const SizedBox(height: 28),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 28,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              if (alarm != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  AppStrings.describeRule(alarm),
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.6),
-                    fontSize: 14,
+                  Positioned(
+                    bottom: -140,
+                    left: -80,
+                    child: Container(
+                      width: 340,
+                      height: 340,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            const Color(0xFF2C5BFF)
+                                .withValues(alpha: 0.18 + 0.06 * (1 - v)),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              ],
-              if (notes.isNotEmpty) ...[
-                const SizedBox(height: 18),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(16),
+                ],
+              );
+            },
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
+              child: Column(
+                children: [
+                  const Spacer(flex: 2),
+                  if (widget.event.isSnooze)
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: amber.withValues(alpha: 0.22),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: amber.withValues(alpha: 0.45),
+                            ),
+                          ),
+                          child: Text(
+                            '稍后提醒 · 第 ${widget.event.snoozeNumber} 次',
+                            style: const TextStyle(
+                              color: amber,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 18),
+                  Text(
+                    AppStrings.formatHourMinute(
+                      _clockNow.hour,
+                      _clockNow.minute,
+                      use24h: use24h,
+                    ),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 80,
+                      fontWeight: FontWeight.w200,
+                      letterSpacing: -2.4,
+                      height: 1.0,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
                   ),
-                  child: Text(
-                    notes,
+                  const SizedBox(height: 8),
+                  Text(
+                    AppStrings.formatFullDateTime(_clockNow, use24h: use24h),
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.68),
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 28),
+                  Text(
+                    title,
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 16,
-                      height: 1.45,
+                      fontSize: 28,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.4,
                     ),
                   ),
-                ),
-              ],
-              const Spacer(flex: 3),
+                  if (alarm != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      AppStrings.describeRule(alarm),
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.58),
+                        fontSize: 14,
+                      ),
+                    ),
+                  ],
+                  if (notes.isNotEmpty) ...[
+                    const SizedBox(height: 20),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(22),
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(22),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.18),
+                            ),
+                          ),
+                          child: Text(
+                            notes,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 15.5,
+                              height: 1.45,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  const Spacer(flex: 3),
 
-              // 类似 iOS 的大尺寸「稍后提醒」按钮
-              if (_canSnooze) ...[
-                SizedBox(
-                  width: double.infinity,
-                  height: 64,
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFFFF8547),
-                      foregroundColor: Colors.black,
-                      shape: RoundedRectangleBorder(
+                  // 液态玻璃大尺寸「稍后提醒」按钮
+                  if (_canSnooze) ...[
+                    SizedBox(
+                      width: double.infinity,
+                      height: 64,
+                      child: ClipRRect(
                         borderRadius: BorderRadius.circular(32),
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(32),
+                              onTap: _handleSnooze,
+                              child: Ink(
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(32),
+                                  gradient: const LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [
+                                      Color(0xFFFFB340),
+                                      Color(0xFFFF9500),
+                                    ],
+                                  ),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.45),
+                                    width: 1,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: amber.withValues(alpha: 0.40),
+                                      blurRadius: 24,
+                                      offset: const Offset(0, 8),
+                                    ),
+                                  ],
+                                ),
+                                child: Center(
+                                  child: Text(
+                                    '稍后提醒（$snoozeMinutes 分钟）',
+                                    style: const TextStyle(
+                                      color: Colors.black,
+                                      fontSize: 19,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: -0.2,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                    onPressed: _handleSnooze,
-                    child: Text(
-                      '稍后提醒（$snoozeMinutes 分钟）',
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-              ],
+                    const SizedBox(height: 22),
+                  ],
 
-              // 防误触滑动关闭条
-              _SlideToDismissBar(
-                progress: _slideProgress,
-                onChanged: (v) => setState(() => _slideProgress = v),
-                onCompleted: _handleDismiss,
-              ),
-              const SizedBox(height: 14),
-              TextButton(
-                onPressed: _handleDismiss,
-                child: Text(
-                  '点击关闭闹钟',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.6),
-                    fontSize: 15,
+                  // 液态玻璃防误触滑动关闭条
+                  _SlideToDismissBar(
+                    progress: _slideProgress,
+                    onChanged: (v) => setState(() => _slideProgress = v),
+                    onCompleted: _handleDismiss,
                   ),
-                ),
+                  const SizedBox(height: 14),
+                  TextButton(
+                    onPressed: _handleDismiss,
+                    child: Text(
+                      '点击关闭闹钟',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.62),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
               ),
-              const SizedBox(height: 8),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -262,6 +382,7 @@ class _SlideToDismissBarState extends State<_SlideToDismissBar> {
 
   @override
   Widget build(BuildContext context) {
+    const amber = Color(0xFFFF9F0A);
     return LayoutBuilder(
       builder: (context, constraints) {
         final totalWidth = constraints.maxWidth;
@@ -274,7 +395,6 @@ class _SlideToDismissBarState extends State<_SlideToDismissBar> {
           behavior: HitTestBehavior.opaque,
           onHorizontalDragStart: (details) {
             if (_completed) return;
-            // 允许从滑块位置或轨道左侧半区起手，方便睡眼朦胧时盲操
             final touchX = details.localPosition.dx - _padding;
             final knobCenter = knobLeft + _knobSize / 2;
             final nearKnob = (touchX - knobCenter).abs() <= _knobSize * 1.1;
@@ -310,70 +430,83 @@ class _SlideToDismissBarState extends State<_SlideToDismissBar> {
             setState(() => _dragging = false);
             widget.onChanged(0.0);
           },
-          child: Container(
-            height: 64,
-            padding: const EdgeInsets.all(_padding),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(32),
-            ),
-            child: Stack(
-              alignment: Alignment.centerLeft,
-              children: [
-                // 随手指进度伸展的轨道填充条
-                AnimatedContainer(
-                  duration: _dragging
-                      ? Duration.zero
-                      : const Duration(milliseconds: 180),
-                  curve: Curves.easeOutCubic,
-                  width: _knobSize + knobLeft,
-                  height: _knobSize,
-                  decoration: BoxDecoration(
-                    color: (readyToRelease
-                            ? const Color(0xFFFF8547)
-                            : Colors.white)
-                        .withValues(alpha: readyToRelease ? 0.35 : 0.16),
-                    borderRadius: BorderRadius.circular(28),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(32),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+              child: Container(
+                height: 64,
+                padding: const EdgeInsets.all(_padding),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.13),
+                  borderRadius: BorderRadius.circular(32),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.24),
+                    width: 1,
                   ),
                 ),
-                Center(
-                  child: Text(
-                    readyToRelease ? '松手关闭闹钟' : '向右滑动关闭闹钟  >>>',
-                    style: TextStyle(
-                      color: Colors.white.withValues(
-                        alpha: readyToRelease
-                            ? 0.95
-                            : (0.75 - widget.progress * 0.45).clamp(0.25, 0.75),
+                child: Stack(
+                  alignment: Alignment.centerLeft,
+                  children: [
+                    AnimatedContainer(
+                      duration: _dragging
+                          ? Duration.zero
+                          : const Duration(milliseconds: 180),
+                      curve: Curves.easeOutCubic,
+                      width: _knobSize + knobLeft,
+                      height: _knobSize,
+                      decoration: BoxDecoration(
+                        color: (readyToRelease ? amber : Colors.white)
+                            .withValues(alpha: readyToRelease ? 0.36 : 0.18),
+                        borderRadius: BorderRadius.circular(28),
                       ),
-                      fontSize: 15,
-                      fontWeight:
-                          readyToRelease ? FontWeight.w700 : FontWeight.w500,
                     ),
-                  ),
+                    Center(
+                      child: Text(
+                        readyToRelease ? '松手关闭闹钟' : '向右滑动关闭闹钟  >>>',
+                        style: TextStyle(
+                          color: Colors.white.withValues(
+                            alpha: readyToRelease
+                                ? 0.96
+                                : (0.78 - widget.progress * 0.45)
+                                    .clamp(0.25, 0.78),
+                          ),
+                          fontSize: 15,
+                          fontWeight:
+                              readyToRelease ? FontWeight.w700 : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    AnimatedPositioned(
+                      duration: _dragging
+                          ? Duration.zero
+                          : const Duration(milliseconds: 180),
+                      curve: Curves.easeOutCubic,
+                      left: knobLeft,
+                      child: Container(
+                        width: _knobSize,
+                        height: _knobSize,
+                        decoration: BoxDecoration(
+                          color: readyToRelease ? amber : Colors.white,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.35),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: const Icon(
+                          Icons.alarm_off_rounded,
+                          color: Color(0xFF0A0C10),
+                          size: 25,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                AnimatedPositioned(
-                  duration: _dragging
-                      ? Duration.zero
-                      : const Duration(milliseconds: 180),
-                  curve: Curves.easeOutCubic,
-                  left: knobLeft,
-                  child: Container(
-                    width: _knobSize,
-                    height: _knobSize,
-                    decoration: BoxDecoration(
-                      color: readyToRelease
-                          ? const Color(0xFFFF8547)
-                          : Colors.white,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.alarm_off_rounded,
-                      color: Color(0xFF0A0C10),
-                      size: 26,
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         );

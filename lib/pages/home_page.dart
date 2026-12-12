@@ -1,13 +1,19 @@
-/// 循时（CycleClock）首页：最近响铃倒计时、休假横幅、排序筛选与闹钟列表。
+/// 循时（CycleClock）iOS 26 Liquid Glass 首页：大标题导航、Hero 倒计时、玻璃分段筛选与闹钟列表。
 library;
 
+import 'dart:ui';
+
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../engine/cycle_engine.dart';
 import '../l10n/app_strings.dart';
 import '../models/alarm_model.dart';
 import '../models/app_settings.dart';
 import '../state/alarm_controller.dart';
+import '../theme/app_theme.dart';
+import '../widgets/liquid_glass.dart';
 import 'alarm_editor_page.dart';
 import 'permission_check_page.dart';
 import 'settings_page.dart';
@@ -24,7 +30,7 @@ class HomePage extends StatelessWidget {
 
   Future<void> _openEditor(BuildContext context, {AlarmItem? alarm}) async {
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      CupertinoPageRoute<void>(
         builder: (_) => AlarmEditorPage(
           controller: controller,
           initialAlarm: alarm,
@@ -50,99 +56,140 @@ class HomePage extends StatelessWidget {
     var scope = current.scope;
     DateTime? resumeAt;
 
-    final confirmed = await showModalBottomSheet<bool>(
+    final confirmed = await showLiquidGlassSheet<bool>(
       context: context,
-      showDragHandle: true,
       builder: (ctx) {
+        final tokens = LiquidGlassTokens.of(ctx);
         return StatefulBuilder(
           builder: (ctx, setModalState) {
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '开启休假模式（一键暂停）',
-                      style: Theme.of(ctx).textTheme.titleLarge,
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '开启休假模式（一键暂停）',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.textPrimary,
+                      letterSpacing: -0.3,
                     ),
-                    const SizedBox(height: 12),
-                    SegmentedButton<VacationScope>(
-                      segments: const [
-                        ButtonSegment(
-                          value: VacationScope.all,
-                          label: Text('暂停全部闹钟'),
+                  ),
+                  const SizedBox(height: 16),
+                  LiquidGlassSegmentedControl<VacationScope>(
+                    segments: const [
+                      (
+                        value: VacationScope.all,
+                        label: '暂停全部闹钟',
+                        icon: null,
+                      ),
+                      (
+                        value: VacationScope.intervalOnly,
+                        label: '仅暂停间隔闹钟',
+                        icon: null,
+                      ),
+                    ],
+                    selected: scope,
+                    onChanged: (v) => setModalState(() => scope = v),
+                  ),
+                  const SizedBox(height: 16),
+                  LiquidGlassSurface(
+                    borderRadius: 20,
+                    showShadow: false,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.event_available_rounded,
+                          color: tokens.accent,
+                          size: 20,
                         ),
-                        ButtonSegment(
-                          value: VacationScope.intervalOnly,
-                          label: Text('仅暂停间隔闹钟'),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '自动恢复日期（可选）',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: tokens.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                resumeAt == null
+                                    ? '不设置（手动关闭前保持暂停）'
+                                    : AppStrings.formatDateOnly(resumeAt!),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: tokens.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (resumeAt != null)
+                          IconButton(
+                            onPressed: () =>
+                                setModalState(() => resumeAt = null),
+                            icon: Icon(
+                              Icons.cancel_rounded,
+                              size: 20,
+                              color: tokens.textTertiary,
+                            ),
+                          ),
+                        TextButton(
+                          onPressed: () async {
+                            final now = DateTime.now();
+                            final picked = await showLiquidGlassDateSheet(
+                              context: ctx,
+                              initialDate:
+                                  resumeAt ?? now.add(const Duration(days: 3)),
+                              minimumDate: now.add(const Duration(days: 1)),
+                              maximumDate: now.add(const Duration(days: 365)),
+                              title: '选择自动恢复日期',
+                            );
+                            if (picked != null) {
+                              setModalState(() {
+                                resumeAt = DateTime(
+                                  picked.year,
+                                  picked.month,
+                                  picked.day,
+                                  0,
+                                  0,
+                                );
+                              });
+                            }
+                          },
+                          child: Text(
+                            '选择日期',
+                            style: TextStyle(
+                              color: tokens.accent,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                       ],
-                      selected: {scope},
-                      onSelectionChanged: (v) {
-                        setModalState(() => scope = v.first);
-                      },
                     ),
-                    const SizedBox(height: 16),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.event_available_outlined),
-                      title: const Text('自动恢复日期（可选）'),
-                      subtitle: Text(
-                        resumeAt == null
-                            ? '不设置（手动关闭前保持暂停）'
-                            : AppStrings.formatDateOnly(resumeAt!),
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (resumeAt != null)
-                            IconButton(
-                              onPressed: () =>
-                                  setModalState(() => resumeAt = null),
-                              icon: const Icon(Icons.clear),
-                            ),
-                          TextButton(
-                            onPressed: () async {
-                              final now = DateTime.now();
-                              final picked = await showDatePicker(
-                                context: ctx,
-                                firstDate: now.add(const Duration(days: 1)),
-                                lastDate: now.add(const Duration(days: 365)),
-                                initialDate:
-                                    resumeAt ?? now.add(const Duration(days: 3)),
-                                helpText: '选择自动恢复日期',
-                                cancelText: '取消',
-                                confirmText: '确定',
-                              );
-                              if (picked != null) {
-                                setModalState(() {
-                                  resumeAt = DateTime(
-                                    picked.year,
-                                    picked.month,
-                                    picked.day,
-                                    0,
-                                    0,
-                                  );
-                                });
-                              }
-                            },
-                            child: const Text('选择日期'),
-                          ),
-                        ],
-                      ),
+                  ),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: LiquidGlassCapsuleButton(
+                      accentFilled: true,
+                      label: '确认开启休假模式',
+                      padding: const EdgeInsets.symmetric(vertical: 15),
+                      onTap: () => Navigator.of(ctx).pop(true),
                     ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        onPressed: () => Navigator.of(ctx).pop(true),
-                        child: const Text('确认开启休假模式'),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             );
           },
@@ -157,8 +204,52 @@ class HomePage extends StatelessWidget {
     }
   }
 
+  Future<void> _showSortSheet(BuildContext context) async {
+    final selected = await showLiquidGlassSheet<AlarmSortMode>(
+      context: context,
+      builder: (ctx) {
+        final tokens = LiquidGlassTokens.of(ctx);
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '排序方式',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              _SheetOptionTile(
+                icon: Icons.schedule_rounded,
+                title: '按即将响铃时间排序',
+                selected: controller.sortMode == AlarmSortMode.nextTrigger,
+                onTap: () => Navigator.of(ctx).pop(AlarmSortMode.nextTrigger),
+              ),
+              Divider(height: 1, color: tokens.hairline),
+              _SheetOptionTile(
+                icon: Icons.history_rounded,
+                title: '按创建时间排序',
+                selected: controller.sortMode == AlarmSortMode.createdAt,
+                onTap: () => Navigator.of(ctx).pop(AlarmSortMode.createdAt),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (selected != null) {
+      controller.setSortMode(selected);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final tokens = LiquidGlassTokens.of(context);
     final use24h = _resolveUse24h(context);
     final nearest = controller.nearestUpcoming;
     final alarms = controller.filteredAlarms;
@@ -167,232 +258,394 @@ class HomePage extends StatelessWidget {
     final missingPerms = controller.missingCriticalPermissions;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      backgroundColor: Colors.transparent,
+      body: LiquidGlassBackground(
+        child: Stack(
           children: [
-            Text(
-              AppStrings.appName,
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 22),
+            CustomScrollView(
+              physics: const BouncingScrollPhysics(
+                parent: AlwaysScrollableScrollPhysics(),
+              ),
+              slivers: [
+                // 1. iOS 26 大标题导航栏 + 液态玻璃胶囊操作组
+                SliverAppBar(
+                  pinned: true,
+                  expandedHeight: 112,
+                  backgroundColor: Colors.transparent,
+                  elevation: 0,
+                  scrolledUnderElevation: 0,
+                  automaticallyImplyLeading: false,
+                  systemOverlayStyle:
+                      Theme.of(context).brightness == Brightness.dark
+                          ? SystemUiOverlayStyle.light
+                          : SystemUiOverlayStyle.dark,
+                  flexibleSpace: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final topPadding = MediaQuery.of(context).padding.top;
+                      final minExtent = kToolbarHeight + topPadding;
+                      final maxExtent = 112 + topPadding;
+                      final t = ((constraints.maxHeight - minExtent) /
+                              (maxExtent - minExtent))
+                          .clamp(0.0, 1.0);
+                      final collapsed = t < 0.28;
+
+                      return ClipRect(
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(
+                            sigmaX: collapsed ? tokens.blurSigma : 0,
+                            sigmaY: collapsed ? tokens.blurSigma : 0,
+                          ),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: collapsed
+                                  ? tokens.surface
+                                  : Colors.transparent,
+                              border: collapsed
+                                  ? Border(
+                                      bottom: BorderSide(
+                                        color: tokens.hairline,
+                                        width: 0.5,
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                            child: SafeArea(
+                              bottom: false,
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(20, 8, 16, 10),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.center,
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                AppStrings.appName,
+                                                style: TextStyle(
+                                                  fontSize: 22 + 12 * t,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: tokens.textPrimary,
+                                                  letterSpacing: -0.6,
+                                                  height: 1.08,
+                                                ),
+                                              ),
+                                              if (t > 0.35)
+                                                Opacity(
+                                                  opacity: ((t - 0.35) / 0.65)
+                                                      .clamp(0.0, 1.0),
+                                                  child: Padding(
+                                                    padding:
+                                                        const EdgeInsets.only(
+                                                      top: 2,
+                                                    ),
+                                                    child: Text(
+                                                      AppStrings.appSubtitle,
+                                                      style: TextStyle(
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        letterSpacing: 1.8,
+                                                        color:
+                                                            tokens.textTertiary,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                        // 液态玻璃胶囊操作组
+                                        _TopGlassActionGroup(
+                                          hasMissingPerms:
+                                              missingPerms.isNotEmpty,
+                                          vacationEnabled: vacation.enabled,
+                                          onPermissionTap: () {
+                                            Navigator.of(context).push(
+                                              CupertinoPageRoute<void>(
+                                                builder: (_) =>
+                                                    PermissionCheckPage(
+                                                  controller: controller,
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                          onVacationTap: () =>
+                                              _toggleVacationQuick(context),
+                                          onSettingsTap: () {
+                                            Navigator.of(context).push(
+                                              CupertinoPageRoute<void>(
+                                                builder: (_) => SettingsPage(
+                                                  controller: controller,
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+
+                // 2. 核心权限缺失提醒横幅
+                if (missingPerms.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+                      child: _PermissionWarningBanner(
+                        missingNames:
+                            missingPerms.map((e) => e.title).toList(),
+                        onOpenCheck: () {
+                          Navigator.of(context).push(
+                            CupertinoPageRoute<void>(
+                              builder: (_) =>
+                                  PermissionCheckPage(controller: controller),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+
+                // 3. 顶部最近一次闹钟 Hero 液态玻璃卡片
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+                    child: _HeroCountdownCard(
+                      nearest: nearest,
+                      now: controller.now,
+                      use24h: use24h,
+                    ),
+                  ),
+                ),
+
+                // 4. 休假模式横幅
+                if (vacation.enabled)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      child: _VacationBanner(
+                        vacation: vacation,
+                        onDisable: () => _toggleVacationQuick(context),
+                      ),
+                    ),
+                  ),
+
+                // 5. 液态玻璃分段筛选 + 排序胶囊 + 标签
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: LiquidGlassSegmentedControl<
+                                  AlarmFilterMode>(
+                                height: 40,
+                                segments: const [
+                                  (
+                                    value: AlarmFilterMode.all,
+                                    label: '全部',
+                                    icon: null,
+                                  ),
+                                  (
+                                    value: AlarmFilterMode.regular,
+                                    label: '常规闹钟',
+                                    icon: null,
+                                  ),
+                                  (
+                                    value: AlarmFilterMode.interval,
+                                    label: '间隔周期',
+                                    icon: null,
+                                  ),
+                                ],
+                                selected: controller.filterMode,
+                                onChanged: controller.setFilterMode,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            LiquidGlassCapsuleButton(
+                              tooltip: '排序方式',
+                              icon: Icons.swap_vert_rounded,
+                              iconSize: 18,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              onTap: () => _showSortSheet(context),
+                            ),
+                          ],
+                        ),
+                        if (tags.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: tags.map((tag) {
+                                final selected = controller.selectedTag == tag;
+                                return Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: LiquidGlassChip(
+                                    label: '# $tag',
+                                    selected: selected,
+                                    onTap: () => controller.setSelectedTag(tag),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+
+                // 6. 闹钟列表或空状态
+                if (alarms.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: _EmptyAlarmState(
+                      onCreate: () => _openEditor(context),
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 110),
+                    sliver: SliverList.separated(
+                      itemCount: alarms.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 12),
+                      itemBuilder: (context, index) {
+                        final alarm = alarms[index];
+                        return _AlarmCard(
+                          alarm: alarm,
+                          controller: controller,
+                          use24h: use24h,
+                          onEdit: () => _openEditor(context, alarm: alarm),
+                        );
+                      },
+                    ),
+                  ),
+              ],
             ),
-            Text(
-              AppStrings.appSubtitle,
-              style: TextStyle(fontSize: 11, letterSpacing: 1.2),
+
+            // 7. 底部悬浮液态玻璃「新建闹钟」胶囊按钮
+            Positioned(
+              right: 20,
+              bottom: 20 + MediaQuery.of(context).padding.bottom,
+              child: LiquidGlassCapsuleButton(
+                accentFilled: true,
+                icon: Icons.add_rounded,
+                label: '新建闹钟',
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 14,
+                ),
+                onTap: () => _openEditor(context),
+              ),
             ),
           ],
         ),
-        actions: [
-          IconButton(
+      ),
+    );
+  }
+}
+
+class _TopGlassActionGroup extends StatelessWidget {
+  const _TopGlassActionGroup({
+    required this.hasMissingPerms,
+    required this.vacationEnabled,
+    required this.onPermissionTap,
+    required this.onVacationTap,
+    required this.onSettingsTap,
+  });
+
+  final bool hasMissingPerms;
+  final bool vacationEnabled;
+  final VoidCallback onPermissionTap;
+  final VoidCallback onVacationTap;
+  final VoidCallback onSettingsTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = LiquidGlassTokens.of(context);
+    return LiquidGlassSurface(
+      borderRadius: 999,
+      elevated: true,
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _CapsuleIconItem(
             tooltip: '权限自检',
-            icon: const Icon(Icons.verified_user_outlined),
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => PermissionCheckPage(controller: controller),
-                ),
-              );
-            },
+            icon: Icons.verified_user_rounded,
+            color: hasMissingPerms ? const Color(0xFFFF3B30) : tokens.textPrimary,
+            onTap: onPermissionTap,
           ),
-          IconButton(
+          _CapsuleIconItem(
             tooltip: '休假模式',
-            icon: Icon(
-              vacation.enabled ? Icons.beach_access : Icons.beach_access_outlined,
-              color: vacation.enabled
-                  ? Theme.of(context).colorScheme.primary
-                  : null,
-            ),
-            onPressed: () => _toggleVacationQuick(context),
+            icon: vacationEnabled
+                ? Icons.beach_access_rounded
+                : Icons.beach_access_outlined,
+            color: vacationEnabled ? tokens.accent : tokens.textPrimary,
+            onTap: onVacationTap,
           ),
-          IconButton(
+          _CapsuleIconItem(
             tooltip: '设置与备份',
-            icon: const Icon(Icons.settings_outlined),
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => SettingsPage(controller: controller),
-                ),
-              );
-            },
+            icon: Icons.settings_rounded,
+            color: tokens.textPrimary,
+            onTap: onSettingsTap,
           ),
         ],
       ),
-      body: CustomScrollView(
-        slivers: [
-          // 1. 核心权限缺失提醒横幅（避免系统隐藏锁屏与通知栏响铃 UI）
-          if (missingPerms.isNotEmpty)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                child: _PermissionWarningBanner(
-                  missingNames: missingPerms.map((e) => e.title).toList(),
-                  onOpenCheck: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) =>
-                            PermissionCheckPage(controller: controller),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
+    );
+  }
+}
 
-          // 2. 顶部最近一次闹钟倒计时卡片
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: _HeroCountdownCard(
-                nearest: nearest,
-                now: controller.now,
-                use24h: use24h,
-              ),
-            ),
+class _CapsuleIconItem extends StatelessWidget {
+  const _CapsuleIconItem({
+    required this.tooltip,
+    required this.icon,
+    required this.color,
+    required this.onTap,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(9),
+            child: Icon(icon, size: 19, color: color),
           ),
-
-          // 2. 休假模式横幅
-          if (vacation.enabled)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                child: _VacationBanner(
-                  vacation: vacation,
-                  onDisable: () => _toggleVacationQuick(context),
-                ),
-              ),
-            ),
-
-          // 3. 排序与筛选控制区
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: [
-                              _FilterChip(
-                                label: '全部',
-                                selected:
-                                    controller.filterMode == AlarmFilterMode.all,
-                                onTap: () => controller
-                                    .setFilterMode(AlarmFilterMode.all),
-                              ),
-                              const SizedBox(width: 8),
-                              _FilterChip(
-                                label: '常规闹钟',
-                                selected: controller.filterMode ==
-                                    AlarmFilterMode.regular,
-                                onTap: () => controller
-                                    .setFilterMode(AlarmFilterMode.regular),
-                              ),
-                              const SizedBox(width: 8),
-                              _FilterChip(
-                                label: '间隔周期',
-                                selected: controller.filterMode ==
-                                    AlarmFilterMode.interval,
-                                onTap: () => controller
-                                    .setFilterMode(AlarmFilterMode.interval),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      PopupMenuButton<AlarmSortMode>(
-                        tooltip: '排序方式',
-                        initialValue: controller.sortMode,
-                        onSelected: controller.setSortMode,
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(
-                            value: AlarmSortMode.nextTrigger,
-                            child: Text('按即将响铃时间排序'),
-                          ),
-                          PopupMenuItem(
-                            value: AlarmSortMode.createdAt,
-                            child: Text('按创建时间排序'),
-                          ),
-                        ],
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 6,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.sort, size: 18),
-                              const SizedBox(width: 4),
-                              Text(
-                                controller.sortMode == AlarmSortMode.nextTrigger
-                                    ? '即将响铃'
-                                    : '创建时间',
-                                style: Theme.of(context).textTheme.labelMedium,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (tags.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: tags.map((tag) {
-                          final selected = controller.selectedTag == tag;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: FilterChip(
-                              label: Text('# $tag'),
-                              selected: selected,
-                              onSelected: (_) => controller.setSelectedTag(tag),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-
-          // 4. 闹钟列表或空状态
-          if (alarms.isEmpty)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: _EmptyAlarmState(
-                onCreate: () => _openEditor(context),
-              ),
-            )
-          else
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-              sliver: SliverList.separated(
-                itemCount: alarms.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 12),
-                itemBuilder: (context, index) {
-                  final alarm = alarms[index];
-                  return _AlarmCard(
-                    alarm: alarm,
-                    controller: controller,
-                    use24h: use24h,
-                    onEdit: () => _openEditor(context, alarm: alarm),
-                  );
-                },
-              ),
-            ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openEditor(context),
-        icon: const Icon(Icons.add),
-        label: const Text('新建闹钟'),
+        ),
       ),
     );
   }
@@ -409,16 +662,20 @@ class _PermissionWarningBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Container(
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    const danger = Color(0xFFFF3B30);
+    return LiquidGlassSurface(
+      borderRadius: 22,
+      color: danger.withValues(alpha: isDark ? 0.22 : 0.12),
+      borderColor: danger.withValues(alpha: 0.45),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: cs.errorContainer.withValues(alpha: 0.7),
-        borderRadius: BorderRadius.circular(16),
-      ),
       child: Row(
         children: [
-          Icon(Icons.notifications_off_outlined, color: cs.onErrorContainer),
+          const Icon(
+            Icons.notifications_off_rounded,
+            color: danger,
+            size: 20,
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -427,23 +684,30 @@ class _PermissionWarningBanner extends StatelessWidget {
                 Text(
                   '缺少关键响铃权限，后台/杀进程时可能无法弹出通知',
                   style: TextStyle(
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w600,
-                    color: cs.onErrorContainer,
+                    color: isDark ? const Color(0xFFFF8A80) : const Color(0xFFB71C1C),
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   '未开启：${missingNames.join('、')}',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: cs.onErrorContainer,
-                      ),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.72)
+                        : const Color(0xFF7F1D1D),
+                  ),
                 ),
               ],
             ),
           ),
           TextButton(
             onPressed: onOpenCheck,
-            child: const Text('去开启'),
+            child: const Text(
+              '去开启',
+              style: TextStyle(color: danger, fontWeight: FontWeight.w700),
+            ),
           ),
         ],
       ),
@@ -464,53 +728,111 @@ class _HeroCountdownCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
+    final tokens = LiquidGlassTokens.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    return LiquidGlassSurface(
+      borderRadius: 28,
+      elevated: true,
+      highlightTint: tokens.accent.withValues(alpha: isDark ? 0.14 : 0.10),
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.alarm_on_rounded, size: 18, color: cs.primary),
-                const SizedBox(width: 6),
-                Text(
-                  nearest == null ? '暂无待响铃闹钟' : '距离下一次闹钟响铃还有',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: cs.onSurfaceVariant,
-                  ),
+                Row(
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: nearest == null
+                            ? tokens.textTertiary
+                            : tokens.accent,
+                        boxShadow: nearest == null
+                            ? null
+                            : [
+                                BoxShadow(
+                                  color: tokens.accent.withValues(alpha: 0.65),
+                                  blurRadius: 8,
+                                ),
+                              ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      nearest == null ? '暂无待响铃闹钟' : '距离下一次闹钟响铃还有',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
                 ),
+                const SizedBox(height: 8),
+                if (nearest == null)
+                  Text(
+                    '点击右下角新建常规或周期闹钟',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w500,
+                      color: tokens.textSecondary,
+                    ),
+                  )
+                else ...[
+                  Text(
+                    AppStrings.formatCountdown(
+                      nearest!.triggerAt.difference(now),
+                    ),
+                    style: TextStyle(
+                      fontSize: 32,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.textPrimary,
+                      letterSpacing: -0.8,
+                      height: 1.1,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${nearest!.alarm.title.isEmpty ? '循时闹钟' : nearest!.alarm.title} · ${AppStrings.formatFullDateTime(nearest!.triggerAt, use24h: use24h)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                ],
               ],
             ),
-            const SizedBox(height: 8),
-            if (nearest == null)
-              Text(
-                '点击右下角新建常规或周期闹钟',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  color: cs.onSurfaceVariant,
-                ),
-              )
-            else ...[
-              Text(
-                AppStrings.formatCountdown(nearest!.triggerAt.difference(now)),
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
+          ),
+          const SizedBox(width: 12),
+          // 装饰性循环光环微徽章
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: tokens.accentSoft,
+              border: Border.all(
+                color: tokens.accent.withValues(alpha: 0.35),
+                width: 1,
               ),
-              const SizedBox(height: 6),
-              Text(
-                '${nearest!.alarm.title.isEmpty ? '循时闹钟' : nearest!.alarm.title} · ${AppStrings.formatFullDateTime(nearest!.triggerAt, use24h: use24h)}',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: cs.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ],
-        ),
+            ),
+            child: Icon(
+              nearest == null
+                  ? Icons.schedule_rounded
+                  : Icons.alarm_on_rounded,
+              color: tokens.accent,
+              size: 23,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -527,22 +849,22 @@ class _VacationBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final tokens = LiquidGlassTokens.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final scopeText =
         vacation.scope == VacationScope.all ? '全部闹钟' : '间隔周期闹钟';
     final resumeText = vacation.resumeAt == null
         ? '手动恢复前生效'
         : '将于 ${AppStrings.formatDateOnly(vacation.resumeAt!)} 自动恢复';
 
-    return Container(
+    return LiquidGlassSurface(
+      borderRadius: 22,
+      color: tokens.accent.withValues(alpha: isDark ? 0.20 : 0.13),
+      borderColor: tokens.accent.withValues(alpha: 0.45),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: cs.primaryContainer.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(16),
-      ),
       child: Row(
         children: [
-          Icon(Icons.beach_access, color: cs.primary),
+          Icon(Icons.beach_access_rounded, color: tokens.accent, size: 22),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -550,42 +872,32 @@ class _VacationBanner extends StatelessWidget {
               children: [
                 Text(
                   '休假模式已开启（暂停$scopeText）',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
+                    color: tokens.textPrimary,
+                  ),
                 ),
+                const SizedBox(height: 2),
                 Text(
                   resumeText,
-                  style: Theme.of(context).textTheme.bodySmall,
+                  style: TextStyle(fontSize: 12.5, color: tokens.textSecondary),
                 ),
               ],
             ),
           ),
           TextButton(
             onPressed: onDisable,
-            child: const Text('立即恢复'),
+            child: Text(
+              '立即恢复',
+              style: TextStyle(
+                color: tokens.accent,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ),
         ],
       ),
-    );
-  }
-}
-
-class _FilterChip extends StatelessWidget {
-  const _FilterChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      onSelected: (_) => onTap(),
     );
   }
 }
@@ -605,8 +917,8 @@ class _AlarmCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
+    final tokens = LiquidGlassTokens.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final nextTrigger = controller.nextTriggerFor(alarm);
     final displayHour = alarm.mode == AlarmMode.regular
         ? alarm.hour
@@ -620,182 +932,266 @@ class _AlarmCard extends StatelessWidget {
     final pausedByVacation = controller.settings.vacationMode
         .affectsAlarm(alarm, controller.now);
 
-    final mutedOpacity = alarm.enabled ? 1.0 : 0.5;
+    final mutedOpacity = alarm.enabled ? 1.0 : 0.48;
 
-    return Card(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: onEdit,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 16, 12, 16),
-          child: Opacity(
-            opacity: mutedOpacity,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+    return Dismissible(
+      key: ValueKey('alarm_card_${alarm.id}'),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 24),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(26),
+          color: const Color(0xFFFF3B30).withValues(alpha: isDark ? 0.85 : 0.9),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.delete_rounded, color: Colors.white, size: 20),
+            SizedBox(width: 6),
+            Text(
+              '删除',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+                fontSize: 15,
+              ),
+            ),
+          ],
+        ),
+      ),
+      onDismissed: (_) => controller.deleteAlarm(alarm.id),
+      child: LiquidGlassSurface(
+        borderRadius: 26,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(26),
+            onTap: onEdit,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 14, 16),
+              child: Opacity(
+                opacity: mutedOpacity,
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: alarm.mode == AlarmMode.interval
-                                      ? cs.primary.withValues(alpha: 0.14)
-                                      : cs.secondaryContainer,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  alarm.mode == AlarmMode.interval
-                                      ? '间隔周期'
-                                      : '常规',
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: alarm.mode == AlarmMode.interval
-                                        ? cs.primary
-                                        : cs.onSecondaryContainer,
-                                    fontWeight: FontWeight.w600,
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: alarm.mode == AlarmMode.interval
+                                          ? tokens.accentSoft
+                                          : (isDark
+                                              ? Colors.white
+                                                  .withValues(alpha: 0.1)
+                                              : Colors.black
+                                                  .withValues(alpha: 0.06)),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      alarm.mode == AlarmMode.interval
+                                          ? '间隔周期'
+                                          : '常规',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: alarm.mode == AlarmMode.interval
+                                            ? tokens.accent
+                                            : tokens.textSecondary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
                                   ),
+                                  if (alarm.tag.trim().isNotEmpty)
+                                    Text(
+                                      '# ${alarm.tag.trim()}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: tokens.textSecondary,
+                                      ),
+                                    ),
+                                  if (isSkipped)
+                                    Text(
+                                      '· 已跳过下一次',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: tokens.textSecondary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  if (isSnoozing)
+                                    Text(
+                                      '· 稍后提醒中',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: tokens.accent,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                AppStrings.formatHourMinute(
+                                  displayHour,
+                                  displayMinute,
+                                  use24h: use24h,
+                                ),
+                                style: TextStyle(
+                                  fontSize: 44,
+                                  fontWeight: FontWeight.w300,
+                                  color: tokens.textPrimary,
+                                  letterSpacing: -1.5,
+                                  height: 1.05,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
                                 ),
                               ),
-                              if (alarm.tag.trim().isNotEmpty) ...[
-                                const SizedBox(width: 6),
-                                Text(
-                                  '# ${alarm.tag.trim()}',
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                              if (isSkipped) ...[
-                                const SizedBox(width: 6),
-                                Text(
-                                  '· 已跳过下一次',
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: cs.tertiary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                              if (isSnoozing) ...[
-                                const SizedBox(width: 6),
-                                Text(
-                                  '· 稍后提醒中',
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: cs.primary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
                             ],
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            AppStrings.formatHourMinute(
-                              displayHour,
-                              displayMinute,
-                              use24h: use24h,
-                            ),
-                            style: theme.textTheme.displaySmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              height: 1.05,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
+                        ),
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Switch(
+                            CupertinoSwitch(
                               value: alarm.enabled,
+                              activeTrackColor: tokens.accent,
                               onChanged: (v) =>
                                   controller.toggleAlarm(alarm.id, v),
                             ),
-                            PopupMenuButton<String>(
-                              onSelected: (action) =>
-                                  _handleMenuAction(context, action),
-                              itemBuilder: (_) => [
-                                if (alarm.enabled && !isSkipped)
-                                  const PopupMenuItem(
-                                    value: 'skip',
-                                    child: Text('跳过下一次响铃'),
-                                  ),
-                                if (isSkipped)
-                                  const PopupMenuItem(
-                                    value: 'unskip',
-                                    child: Text('恢复已跳过的响铃'),
-                                  ),
-                                const PopupMenuItem(
-                                  value: 'duplicate',
-                                  child: Text('复制闹钟'),
-                                ),
-                                const PopupMenuItem(
-                                  value: 'preview_ring',
-                                  child: Text('预览全屏响铃页'),
-                                ),
-                                const PopupMenuItem(
-                                  value: 'delete',
-                                  child: Text(
-                                    '删除闹钟',
-                                    style: TextStyle(color: Colors.redAccent),
-                                  ),
-                                ),
-                              ],
+                            IconButton(
+                              tooltip: '更多操作',
+                              icon: Icon(
+                                Icons.more_horiz_rounded,
+                                color: tokens.textSecondary,
+                                size: 22,
+                              ),
+                              onPressed: () =>
+                                  _showActionSheet(context, isSkipped),
                             ),
                           ],
                         ),
                       ],
                     ),
+                    const SizedBox(height: 6),
+                    if (alarm.title.trim().isNotEmpty)
+                      Text(
+                        alarm.title.trim(),
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                    const SizedBox(height: 3),
+                    Text(
+                      AppStrings.describeRule(alarm),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                    if (alarm.enabled) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        pausedByVacation && nextTrigger == null
+                            ? '休假暂停中'
+                            : nextTrigger == null
+                                ? '周期已结束'
+                                : '下次响铃：${AppStrings.formatCountdown(nextTrigger.difference(controller.now))}后（${AppStrings.formatFullDateTime(nextTrigger, use24h: use24h)}）',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: tokens.accent,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
-                const SizedBox(height: 6),
-                if (alarm.title.trim().isNotEmpty)
-                  Text(
-                    alarm.title.trim(),
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                const SizedBox(height: 4),
-                Text(
-                  AppStrings.describeRule(alarm),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
-                if (alarm.enabled) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    pausedByVacation && nextTrigger == null
-                        ? '休假暂停中'
-                        : nextTrigger == null
-                            ? '周期已结束'
-                            : '下次响铃：${AppStrings.formatCountdown(nextTrigger.difference(controller.now))}后（${AppStrings.formatFullDateTime(nextTrigger, use24h: use24h)}）',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: cs.primary,
-                    ),
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
         ),
       ),
     );
+  }
+
+  Future<void> _showActionSheet(BuildContext context, bool isSkipped) async {
+    final action = await showLiquidGlassSheet<String>(
+      context: context,
+      builder: (ctx) {
+        final tokens = LiquidGlassTokens.of(ctx);
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                alarm.title.trim().isEmpty ? '循时闹钟' : alarm.title.trim(),
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (alarm.enabled && !isSkipped) ...[
+                _SheetOptionTile(
+                  icon: Icons.skip_next_rounded,
+                  title: '跳过下一次响铃',
+                  onTap: () => Navigator.of(ctx).pop('skip'),
+                ),
+                Divider(height: 1, color: tokens.hairline),
+              ],
+              if (isSkipped) ...[
+                _SheetOptionTile(
+                  icon: Icons.undo_rounded,
+                  title: '恢复已跳过的响铃',
+                  onTap: () => Navigator.of(ctx).pop('unskip'),
+                ),
+                Divider(height: 1, color: tokens.hairline),
+              ],
+              _SheetOptionTile(
+                icon: Icons.content_copy_rounded,
+                title: '复制闹钟',
+                onTap: () => Navigator.of(ctx).pop('duplicate'),
+              ),
+              Divider(height: 1, color: tokens.hairline),
+              _SheetOptionTile(
+                icon: Icons.notifications_active_rounded,
+                title: '预览全屏响铃页',
+                onTap: () => Navigator.of(ctx).pop('preview_ring'),
+              ),
+              Divider(height: 1, color: tokens.hairline),
+              _SheetOptionTile(
+                icon: Icons.delete_outline_rounded,
+                title: '删除闹钟',
+                destructive: true,
+                onTap: () => Navigator.of(ctx).pop('delete'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+
+    if (action == null || !context.mounted) return;
+    await _handleMenuAction(context, action);
   }
 
   Future<void> _handleMenuAction(BuildContext context, String action) async {
@@ -832,6 +1228,60 @@ class _AlarmCard extends StatelessWidget {
   }
 }
 
+class _SheetOptionTile extends StatelessWidget {
+  const _SheetOptionTile({
+    required this.icon,
+    required this.title,
+    required this.onTap,
+    this.selected = false,
+    this.destructive = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final VoidCallback onTap;
+  final bool selected;
+  final bool destructive;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = LiquidGlassTokens.of(context);
+    final color = destructive
+        ? const Color(0xFFFF3B30)
+        : (selected ? tokens.accent : tokens.textPrimary);
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: color),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: color,
+                ),
+              ),
+            ),
+            if (selected)
+              Icon(
+                Icons.check_rounded,
+                size: 18,
+                color: tokens.accent,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _EmptyAlarmState extends StatelessWidget {
   const _EmptyAlarmState({required this.onCreate});
 
@@ -839,38 +1289,60 @@ class _EmptyAlarmState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final tokens = LiquidGlassTokens.of(context);
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.schedule_rounded,
-              size: 64,
-              color: cs.onSurfaceVariant.withValues(alpha: 0.4),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              '还没有闹钟',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '支持常规闹钟与小时/天/周/月/季/年任意间隔周期，纯离线本地运行',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: cs.onSurfaceVariant,
+        padding: const EdgeInsets.fromLTRB(28, 12, 28, 90),
+        child: LiquidGlassSurface(
+          borderRadius: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 68,
+                height: 68,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: tokens.accentSoft,
+                  border: Border.all(
+                    color: tokens.accent.withValues(alpha: 0.35),
                   ),
-            ),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              onPressed: onCreate,
-              icon: const Icon(Icons.add),
-              label: const Text('创建第一个闹钟'),
-            ),
-          ],
+                ),
+                child: Icon(
+                  Icons.alarm_rounded,
+                  size: 32,
+                  color: tokens.accent,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                '还没有闹钟',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '支持常规闹钟与小时/天/周/月/季/年任意间隔周期，纯离线本地运行',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.5,
+                  color: tokens.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 22),
+              LiquidGlassCapsuleButton(
+                accentFilled: true,
+                icon: Icons.add_rounded,
+                label: '创建第一个闹钟',
+                onTap: onCreate,
+              ),
+            ],
+          ),
         ),
       ),
     );

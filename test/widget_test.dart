@@ -160,4 +160,40 @@ void main() {
     expect(controller.alarms.first.activeSnoozeUntilMs, isNull);
     expect(find.text('做二休二早班'), findsOneWidget);
   });
+
+  testWidgets('iOS 26 液态玻璃主题切换、设置页与权限页及内嵌滚轮正常渲染', (tester) async {
+    final bridge = _FakeAlarmBridge();
+    final repo = _InMemoryAlarmRepository();
+    final controller = AlarmController(bridge: bridge, initialRepository: repo);
+    await controller.initialize();
+
+    await tester.pumpWidget(CycleClockApp(controller: controller));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // 打开新建闹钟页，确认内嵌滚轮时间选择器正常渲染
+    await tester.tap(find.text('新建闹钟'));
+    await tester.pumpAndSettle();
+    expect(find.text('常规闹钟'), findsOneWidget);
+    expect(find.text('取消'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    // 进入设置页并切换深色与浅色模式
+    await tester.tap(find.byTooltip('设置与备份'));
+    await tester.pumpAndSettle();
+    expect(find.text('设置与工具'), findsOneWidget);
+    await tester.tap(find.text('深色'));
+    await tester.pumpAndSettle();
+    expect(controller.settings.themeMode, ThemeMode.dark);
+    await tester.tap(find.text('浅色'));
+    await tester.pumpAndSettle();
+    expect(controller.settings.themeMode, ThemeMode.light);
+
+    // 从设置页进入系统权限自检中心
+    await tester.tap(find.text('系统权限自检中心'));
+    await tester.pumpAndSettle();
+    expect(find.text('系统权限自检'), findsOneWidget);
+    expect(find.text('核心响铃权限已就绪'), findsOneWidget);
+  });
 }

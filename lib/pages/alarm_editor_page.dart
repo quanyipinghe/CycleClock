@@ -1,13 +1,16 @@
-/// 循时（CycleClock）新建 / 编辑闹钟页。
-/// 支持「常规闹钟」与「间隔周期」双模式，并实时计算展示未来 5 次具体触发时间预览。
+/// 循时（CycleClock）iOS 26 Liquid Glass 新建 / 编辑闹钟页。
+/// 支持常规闹钟内嵌 iOS 滚轮直选与间隔周期毛玻璃配置，并实时预览未来 5 次触发时间。
 library;
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../engine/cycle_engine.dart';
 import '../l10n/app_strings.dart';
 import '../models/alarm_model.dart';
 import '../state/alarm_controller.dart';
+import '../theme/app_theme.dart';
+import '../widgets/liquid_glass.dart';
 
 class AlarmEditorPage extends StatefulWidget {
   const AlarmEditorPage({
@@ -202,52 +205,14 @@ class _AlarmEditorPageState extends State<AlarmEditorPage> {
     }
   }
 
-  Future<TimeOfDay?> _showLocalizedTimePicker({
-    required TimeOfDay initialTime,
-    required String helpText,
-  }) {
-    final use24h = _resolveUse24h(context);
-    return showTimePicker(
-      context: context,
-      initialTime: initialTime,
-      helpText: helpText,
-      cancelText: '取消',
-      confirmText: '确定',
-      hourLabelText: '小时',
-      minuteLabelText: '分钟',
-      errorInvalidText: '请输入有效时间',
-      builder: (ctx, child) {
-        return MediaQuery(
-          data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: use24h),
-          child: child ?? const SizedBox.shrink(),
-        );
-      },
-    );
-  }
-
-  Future<void> _pickRegularTime() async {
-    final picked = await _showLocalizedTimePicker(
-      initialTime: TimeOfDay(hour: _hour, minute: _minute),
-      helpText: '选择响铃时间',
-    );
-    if (picked != null) {
-      setState(() {
-        _hour = picked.hour;
-        _minute = picked.minute;
-      });
-    }
-  }
-
   Future<void> _pickAnchorDate() async {
     final now = DateTime.now();
-    final picked = await showDatePicker(
+    final picked = await showLiquidGlassDateSheet(
       context: context,
-      firstDate: DateTime(now.year - 5),
-      lastDate: DateTime(now.year + 20),
       initialDate: _anchorTime,
-      helpText: '选择起始日期',
-      cancelText: '取消',
-      confirmText: '确定',
+      minimumDate: DateTime(now.year - 5),
+      maximumDate: DateTime(now.year + 20),
+      title: '选择起始日期',
     );
     if (picked != null) {
       setState(() {
@@ -263,12 +228,14 @@ class _AlarmEditorPageState extends State<AlarmEditorPage> {
   }
 
   Future<void> _pickAnchorTime() async {
-    final picked = await _showLocalizedTimePicker(
+    final picked = await showLiquidGlassTimeSheet(
+      context: context,
       initialTime: TimeOfDay(
         hour: _anchorTime.hour,
         minute: _anchorTime.minute,
       ),
-      helpText: '选择首次触发时间',
+      use24h: _resolveUse24h(context),
+      title: '选择首次触发时间',
     );
     if (picked != null) {
       setState(() {
@@ -286,12 +253,14 @@ class _AlarmEditorPageState extends State<AlarmEditorPage> {
   Future<void> _pickWindowTime({required bool isStart}) async {
     final currentMins =
         isStart ? _activeWindow.startMinutes : _activeWindow.endMinutes;
-    final picked = await _showLocalizedTimePicker(
+    final picked = await showLiquidGlassTimeSheet(
+      context: context,
       initialTime: TimeOfDay(
         hour: currentMins ~/ 60,
         minute: currentMins % 60,
       ),
-      helpText: isStart ? '选择生效开始时间' : '选择生效结束时间',
+      use24h: _resolveUse24h(context),
+      title: isStart ? '选择生效开始时间' : '选择生效结束时间',
     );
     if (picked != null) {
       final mins = picked.hour * 60 + picked.minute;
@@ -300,6 +269,72 @@ class _AlarmEditorPageState extends State<AlarmEditorPage> {
             ? _activeWindow.copyWith(startMinutes: mins)
             : _activeWindow.copyWith(endMinutes: mins);
       });
+    }
+  }
+
+  Future<void> _pickIntervalUnit() async {
+    final chosen = await showLiquidGlassSheet<IntervalUnit>(
+      context: context,
+      builder: (ctx) {
+        final tokens = LiquidGlassTokens.of(ctx);
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '选择周期单位',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ...IntervalUnit.values.map((u) {
+                final selected = u == _intervalUnit;
+                return InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => Navigator.of(ctx).pop(u),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 13,
+                      horizontal: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            AppStrings.unitLabel(u),
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight:
+                                  selected ? FontWeight.w600 : FontWeight.w500,
+                              color: selected
+                                  ? tokens.accent
+                                  : tokens.textPrimary,
+                            ),
+                          ),
+                        ),
+                        if (selected)
+                          Icon(
+                            Icons.check_rounded,
+                            color: tokens.accent,
+                            size: 18,
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            ],
+          ),
+        );
+      },
+    );
+    if (chosen != null) {
+      setState(() => _intervalUnit = chosen);
     }
   }
 
@@ -318,109 +353,185 @@ class _AlarmEditorPageState extends State<AlarmEditorPage> {
   }
 
   Future<void> _openRingtonePicker() async {
-    await showModalBottomSheet<void>(
+    await showLiquidGlassSheet<void>(
       context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
       builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('选择铃声', style: Theme.of(ctx).textTheme.titleLarge),
-                    TextButton.icon(
-                      onPressed: () async {
-                        try {
-                          final custom =
-                              await widget.controller.importCustomRingtone();
-                          if (custom != null && mounted) {
-                            setState(() {
-                              _ringtoneId = custom.id;
-                              _ringtoneName = custom.name;
-                              _ringtonePath = custom.filePath;
-                              _iosSoundName = custom.iosSoundName;
-                            });
-                            if (ctx.mounted) Navigator.of(ctx).pop();
-                          }
-                        } catch (e) {
-                          if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('导入音频失败：$e')),
-                            );
-                          }
-                        }
-                      },
-                      icon: const Icon(Icons.audio_file_outlined),
-                      label: const Text('本地导入'),
+        final tokens = LiquidGlassTokens.of(ctx);
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    '选择铃声',
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.textPrimary,
                     ),
-                  ],
+                  ),
+                  TextButton.icon(
+                    onPressed: () async {
+                      try {
+                        final custom =
+                            await widget.controller.importCustomRingtone();
+                        if (custom != null && mounted) {
+                          setState(() {
+                            _ringtoneId = custom.id;
+                            _ringtoneName = custom.name;
+                            _ringtonePath = custom.filePath;
+                            _iosSoundName = custom.iosSoundName;
+                          });
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                        }
+                      } catch (e) {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('导入音频失败：$e')),
+                          );
+                        }
+                      }
+                    },
+                    icon: Icon(
+                      Icons.audio_file_rounded,
+                      size: 18,
+                      color: tokens.accent,
+                    ),
+                    label: Text(
+                      '本地导入',
+                      style: TextStyle(
+                        color: tokens.accent,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ...BuiltInRingtones.all.map((r) {
+                final selected = _ringtoneId == r.id && _ringtonePath == null;
+                return InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () {
+                    setState(() {
+                      _ringtoneId = r.id;
+                      _ringtoneName = r.name;
+                      _ringtonePath = null;
+                      _iosSoundName = r.iosFileName;
+                    });
+                    Navigator.of(ctx).pop();
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 12,
+                      horizontal: 6,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                r.name,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: selected
+                                      ? tokens.accent
+                                      : tokens.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                r.description,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: tokens.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (selected)
+                          Icon(
+                            Icons.check_circle_rounded,
+                            color: tokens.accent,
+                            size: 20,
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+              if (widget.controller.settings.customRingtones.isNotEmpty) ...[
+                Divider(height: 16, color: tokens.hairline),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Text(
+                    '已导入的本地铃声',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.textSecondary,
+                    ),
+                  ),
                 ),
-                const SizedBox(height: 8),
-                ...BuiltInRingtones.all.map((r) {
-                  final selected = _ringtoneId == r.id && _ringtonePath == null;
-                  return ListTile(
-                    title: Text(r.name),
-                    subtitle: Text(r.description),
-                    trailing: selected
-                        ? Icon(
-                            Icons.check_circle,
-                            color: Theme.of(ctx).colorScheme.primary,
-                          )
-                        : null,
+                ...widget.controller.settings.customRingtones.map((c) {
+                  final selected = _ringtoneId == c.id;
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(14),
                     onTap: () {
                       setState(() {
-                        _ringtoneId = r.id;
-                        _ringtoneName = r.name;
-                        _ringtonePath = null;
-                        _iosSoundName = r.iosFileName;
+                        _ringtoneId = c.id;
+                        _ringtoneName = c.name;
+                        _ringtonePath = c.filePath;
+                        _iosSoundName = c.iosSoundName;
                       });
                       Navigator.of(ctx).pop();
                     },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 12,
+                        horizontal: 6,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.music_note_rounded,
+                            size: 18,
+                            color: tokens.textSecondary,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              c.name,
+                              style: TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w500,
+                                color: selected
+                                    ? tokens.accent
+                                    : tokens.textPrimary,
+                              ),
+                            ),
+                          ),
+                          if (selected)
+                            Icon(
+                              Icons.check_circle_rounded,
+                              color: tokens.accent,
+                              size: 20,
+                            ),
+                        ],
+                      ),
+                    ),
                   );
                 }),
-                if (widget.controller.settings.customRingtones.isNotEmpty) ...[
-                  const Divider(),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 4,
-                    ),
-                    child: Text(
-                      '已导入的本地铃声',
-                      style: Theme.of(ctx).textTheme.labelMedium,
-                    ),
-                  ),
-                  ...widget.controller.settings.customRingtones.map((c) {
-                    final selected = _ringtoneId == c.id;
-                    return ListTile(
-                      leading: const Icon(Icons.music_note_outlined),
-                      title: Text(c.name),
-                      trailing: selected
-                          ? Icon(
-                              Icons.check_circle,
-                              color: Theme.of(ctx).colorScheme.primary,
-                            )
-                          : null,
-                      onTap: () {
-                        setState(() {
-                          _ringtoneId = c.id;
-                          _ringtoneName = c.name;
-                          _ringtonePath = c.filePath;
-                          _iosSoundName = c.iosSoundName;
-                        });
-                        Navigator.of(ctx).pop();
-                      },
-                    );
-                  }),
-                ],
               ],
-            ),
+            ],
           ),
         );
       },
@@ -439,407 +550,468 @@ class _AlarmEditorPageState extends State<AlarmEditorPage> {
     );
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.initialAlarm == null ? '新建闹钟' : '编辑闹钟'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: FilledButton(
-              onPressed: _save,
-              child: const Text('保存'),
+      backgroundColor: Colors.transparent,
+      body: LiquidGlassBackground(
+        child: Column(
+          children: [
+            LiquidGlassTopBar(
+              leading: LiquidGlassCapsuleButton(
+                label: '取消',
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                onTap: () => Navigator.of(context).pop(),
+              ),
+              title: widget.initialAlarm == null ? '新建闹钟' : '编辑闹钟',
+              trailing: LiquidGlassCapsuleButton(
+                accentFilled: true,
+                label: '保存',
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 9,
+                ),
+                onTap: _save,
+              ),
             ),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
-        children: [
-          // 1. 顶部模式切换
-          SegmentedButton<AlarmMode>(
-            segments: const [
-              ButtonSegment(
-                value: AlarmMode.regular,
-                icon: Icon(Icons.alarm),
-                label: Text('常规闹钟'),
+            Expanded(
+              child: ListView(
+                physics: const BouncingScrollPhysics(
+                  parent: AlwaysScrollableScrollPhysics(),
+                ),
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 44),
+                children: [
+                  // 1. 顶部液态玻璃模式切换
+                  LiquidGlassSegmentedControl<AlarmMode>(
+                    segments: const [
+                      (
+                        value: AlarmMode.regular,
+                        label: '常规闹钟',
+                        icon: Icons.alarm_rounded,
+                      ),
+                      (
+                        value: AlarmMode.interval,
+                        label: '间隔周期',
+                        icon: Icons.autorenew_rounded,
+                      ),
+                    ],
+                    selected: _mode,
+                    onChanged: (v) => setState(() => _mode = v),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // 2. 时间与规则配置区
+                  if (_mode == AlarmMode.regular)
+                    _buildRegularSection(context, use24h)
+                  else
+                    _buildIntervalSection(context, use24h),
+
+                  const SizedBox(height: 16),
+
+                  // 3. 未来触发时间预览条
+                  _buildPreviewCard(context, previews, use24h),
+                  const SizedBox(height: 16),
+
+                  // 4. 通用配置区（标签、备注、铃声、震动、稍后提醒）
+                  _buildCommonSection(context),
+                ],
               ),
-              ButtonSegment(
-                value: AlarmMode.interval,
-                icon: Icon(Icons.autorenew),
-                label: Text('间隔周期'),
-              ),
-            ],
-            selected: {_mode},
-            onSelectionChanged: (v) => setState(() => _mode = v.first),
-          ),
-          const SizedBox(height: 16),
-
-          // 2. 时间与规则配置区
-          if (_mode == AlarmMode.regular)
-            _buildRegularSection(context, use24h)
-          else
-            _buildIntervalSection(context, use24h),
-
-          const SizedBox(height: 16),
-
-          // 3. 未来触发时间预览条（关键体验）
-          _buildPreviewCard(context, previews, use24h),
-          const SizedBox(height: 16),
-
-          // 4. 通用配置区（标签、备注、铃声、震动、稍后提醒）
-          _buildCommonSection(context),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildRegularSection(BuildContext context, bool use24h) {
-    final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: InkWell(
-                borderRadius: BorderRadius.circular(16),
-                onTap: _pickRegularTime,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 12,
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        AppStrings.formatHourMinute(
-                          _hour,
-                          _minute,
-                          use24h: use24h,
-                        ),
-                        style: theme.textTheme.displayMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '点击修改响铃时间',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: theme.colorScheme.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+    final tokens = LiquidGlassTokens.of(context);
+    return LiquidGlassSurface(
+      borderRadius: 26,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 内嵌 iOS 滚轮时间选择器
+          LiquidGlassTimeWheel(
+            hour: _hour,
+            minute: _minute,
+            use24h: use24h,
+            onChanged: (h, m) {
+              setState(() {
+                _hour = h;
+                _minute = m;
+              });
+            },
+          ),
+          Divider(height: 22, color: tokens.hairline),
+          Text(
+            '重复方式',
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: tokens.textSecondary,
             ),
-            const Divider(height: 24),
-            Text('重复方式', style: theme.textTheme.titleSmall),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                (RegularRepeatType.once, '仅响一次'),
-                (RegularRepeatType.daily, '每天'),
-                (RegularRepeatType.weekdays, '周一至周五'),
-                (RegularRepeatType.weekends, '周末'),
-                (RegularRepeatType.customWeekdays, '自定义星期'),
-              ].map((item) {
-                return ChoiceChip(
-                  label: Text(item.$2),
-                  selected: _regularRepeat == item.$1,
-                  onSelected: (_) => setState(() => _regularRepeat = item.$1),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              (RegularRepeatType.once, '仅响一次'),
+              (RegularRepeatType.daily, '每天'),
+              (RegularRepeatType.weekdays, '周一至周五'),
+              (RegularRepeatType.weekends, '周末'),
+              (RegularRepeatType.customWeekdays, '自定义星期'),
+            ].map((item) {
+              return LiquidGlassChip(
+                label: item.$2,
+                selected: _regularRepeat == item.$1,
+                onTap: () => setState(() => _regularRepeat = item.$1),
+              );
+            }).toList(),
+          ),
+          if (_regularRepeat == RegularRepeatType.customWeekdays) ...[
+            const SizedBox(height: 14),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: List.generate(7, (idx) {
+                final day = idx + 1;
+                final selected = _customWeekdays.contains(day);
+                return GestureDetector(
+                  onTap: () {
+                    setState(() {
+                      if (selected) {
+                        _customWeekdays.remove(day);
+                      } else {
+                        _customWeekdays.add(day);
+                      }
+                    });
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    width: 40,
+                    height: 40,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: selected ? tokens.accent : tokens.surfaceSubtle,
+                      border: Border.all(
+                        color: selected ? tokens.accent : tokens.hairline,
+                      ),
+                    ),
+                    child: Text(
+                      AppStrings.weekdayShort[idx],
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: selected ? Colors.white : tokens.textPrimary,
+                      ),
+                    ),
+                  ),
                 );
-              }).toList(),
+              }),
             ),
-            if (_regularRepeat == RegularRepeatType.customWeekdays) ...[
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: List.generate(7, (idx) {
-                  final day = idx + 1;
-                  final selected = _customWeekdays.contains(day);
-                  return FilterChip(
-                    label: Text(AppStrings.weekdayShort[idx]),
-                    selected: selected,
-                    onSelected: (v) {
-                      setState(() {
-                        if (v) {
-                          _customWeekdays.add(day);
-                        } else {
-                          _customWeekdays.remove(day);
-                        }
-                      });
-                    },
-                  );
-                }),
-              ),
-            ],
           ],
-        ),
+        ],
       ),
     );
   }
 
   Widget _buildIntervalSection(BuildContext context, bool use24h) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('起始锚点（首次触发时间）', style: theme.textTheme.titleSmall),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _pickAnchorDate,
-                    icon: const Icon(Icons.calendar_today, size: 18),
-                    label: Text(AppStrings.formatDateOnly(_anchorTime)),
-                  ),
+    final tokens = LiquidGlassTokens.of(context);
+    return LiquidGlassSurface(
+      borderRadius: 26,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '起始锚点（首次触发时间）',
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: tokens.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: LiquidGlassCapsuleButton(
+                  icon: Icons.calendar_today_rounded,
+                  iconSize: 16,
+                  label: AppStrings.formatDateOnly(_anchorTime),
+                  onTap: _pickAnchorDate,
                 ),
-                const SizedBox(width: 10),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: LiquidGlassCapsuleButton(
+                  icon: Icons.schedule_rounded,
+                  iconSize: 17,
+                  label: AppStrings.formatHourMinute(
+                    _anchorTime.hour,
+                    _anchorTime.minute,
+                    use24h: use24h,
+                  ),
+                  onTap: _pickAnchorTime,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Text(
+            '自定义间隔步长',
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: tokens.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Text(
+                '每隔',
+                style: TextStyle(fontSize: 15, color: tokens.textPrimary),
+              ),
+              const SizedBox(width: 10),
+              SizedBox(
+                width: 88,
+                child: TextField(
+                  controller: _intervalCtrl,
+                  keyboardType: TextInputType.number,
+                  textAlign: TextAlign.center,
+                  decoration: const InputDecoration(isDense: true),
+                  onChanged: (v) {
+                    final parsed = int.tryParse(v);
+                    if (parsed != null && parsed >= 1) {
+                      setState(() => _intervalValue = parsed.clamp(1, 9999));
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: LiquidGlassCapsuleButton(
+                  label: AppStrings.unitLabel(_intervalUnit),
+                  icon: Icons.unfold_more_rounded,
+                  iconSize: 17,
+                  onTap: _pickIntervalUnit,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: tokens.accentSoft,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.info_rounded,
+                  size: 16,
+                  color: tokens.accent,
+                ),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _pickAnchorTime,
-                    icon: const Icon(Icons.access_time, size: 18),
-                    label: Text(
-                      AppStrings.formatHourMinute(
-                        _anchorTime.hour,
-                        _anchorTime.minute,
-                        use24h: use24h,
-                      ),
+                  child: Text(
+                    '严格按起始锚点 + N × 间隔推算，稍后提醒不影响主周期节拍。',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: tokens.textSecondary,
                     ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 16),
-            Text('自定义间隔步长', style: theme.textTheme.titleSmall),
+          ),
+          if (_intervalUnit.isCalendarMonthBased) ...[
+            Divider(height: 26, color: tokens.hairline),
+            Text(
+              '月末 / 闰年边界处理',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: tokens.textSecondary,
+              ),
+            ),
             const SizedBox(height: 10),
+            LiquidGlassSegmentedControl<MonthOverflowPolicy>(
+              segments: const [
+                (
+                  value: MonthOverflowPolicy.lastDayOfMonth,
+                  label: '当月最后一天',
+                  icon: null,
+                ),
+                (
+                  value: MonthOverflowPolicy.firstDayOfNextMonth,
+                  label: '顺延至下月 1 日',
+                  icon: null,
+                ),
+              ],
+              selected: _monthOverflowPolicy,
+              onChanged: (v) => setState(() => _monthOverflowPolicy = v),
+            ),
+          ],
+          Divider(height: 26, color: tokens.hairline),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '生效时段（免打扰窗口）',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '仅在指定时段内响铃，其余时间静默跳过（支持跨午夜）',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              CupertinoSwitch(
+                value: _activeWindow.enabled,
+                activeTrackColor: tokens.accent,
+                onChanged: (v) => setState(
+                  () => _activeWindow = _activeWindow.copyWith(enabled: v),
+                ),
+              ),
+            ],
+          ),
+          if (_activeWindow.enabled) ...[
+            const SizedBox(height: 12),
             Row(
               children: [
-                const Text('每隔'),
+                Expanded(
+                  child: LiquidGlassCapsuleButton(
+                    label:
+                        '开始 ${AppStrings.formatMinutesOfDay(_activeWindow.startMinutes)}',
+                    onTap: () => _pickWindowTime(isStart: true),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Text(
+                    '至',
+                    style: TextStyle(color: tokens.textSecondary),
+                  ),
+                ),
+                Expanded(
+                  child: LiquidGlassCapsuleButton(
+                    label:
+                        '结束 ${AppStrings.formatMinutesOfDay(_activeWindow.endMinutes)}',
+                    onTap: () => _pickWindowTime(isStart: false),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          Divider(height: 26, color: tokens.hairline),
+          Text(
+            '结束条件',
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: tokens.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 10),
+          LiquidGlassSegmentedControl<EndConditionType>(
+            segments: const [
+              (value: EndConditionType.never, label: '永不结束', icon: null),
+              (value: EndConditionType.afterCount, label: '重复 N 次', icon: null),
+              (value: EndConditionType.untilDate, label: '截止日期', icon: null),
+            ],
+            selected: _endCondition.type,
+            onChanged: (type) {
+              setState(() {
+                _endCondition = _endCondition.copyWith(
+                  type: type,
+                  untilDate: type == EndConditionType.untilDate
+                      ? (_endCondition.untilDate ??
+                          DateTime.now().add(const Duration(days: 30)))
+                      : _endCondition.untilDate,
+                );
+              });
+            },
+          ),
+          if (_endCondition.type == EndConditionType.afterCount) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Text(
+                  '累计有效触发',
+                  style: TextStyle(color: tokens.textPrimary),
+                ),
                 const SizedBox(width: 10),
                 SizedBox(
-                  width: 90,
+                  width: 88,
                   child: TextField(
-                    controller: _intervalCtrl,
+                    controller: _maxCountCtrl,
                     keyboardType: TextInputType.number,
                     textAlign: TextAlign.center,
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                    ),
+                    decoration: const InputDecoration(isDense: true),
                     onChanged: (v) {
-                      final parsed = int.tryParse(v);
-                      if (parsed != null && parsed >= 1) {
-                        setState(() => _intervalValue = parsed.clamp(1, 9999));
+                      final n = int.tryParse(v);
+                      if (n != null && n >= 1) {
+                        setState(() {
+                          _endCondition = _endCondition.copyWith(
+                            maxCount: n.clamp(1, 99999),
+                          );
+                        });
                       }
                     },
                   ),
                 ),
                 const SizedBox(width: 10),
-                Expanded(
-                  child: DropdownButtonFormField<IntervalUnit>(
-                    initialValue: _intervalUnit,
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                    ),
-                    items: IntervalUnit.values.map((u) {
-                      return DropdownMenuItem(
-                        value: u,
-                        child: Text(AppStrings.unitLabel(u)),
-                      );
-                    }).toList(),
-                    onChanged: (u) {
-                      if (u != null) setState(() => _intervalUnit = u);
-                    },
-                  ),
+                Text(
+                  '次后自动结束',
+                  style: TextStyle(color: tokens.textPrimary),
                 ),
               ],
             ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.info_outline, size: 16, color: cs.primary),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '严格按起始锚点 + N × 间隔推算，稍后提醒不影响主周期节拍。',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // 月/季/年边界日期策略
-            if (_intervalUnit.isCalendarMonthBased) ...[
-              const Divider(height: 24),
-              Text('月末 / 闰年边界处理', style: theme.textTheme.titleSmall),
-              const SizedBox(height: 8),
-              SegmentedButton<MonthOverflowPolicy>(
-                segments: const [
-                  ButtonSegment(
-                    value: MonthOverflowPolicy.lastDayOfMonth,
-                    label: Text('当月最后一天'),
-                  ),
-                  ButtonSegment(
-                    value: MonthOverflowPolicy.firstDayOfNextMonth,
-                    label: Text('顺延至下月 1 日'),
-                  ),
-                ],
-                selected: {_monthOverflowPolicy},
-                onSelectionChanged: (v) =>
-                    setState(() => _monthOverflowPolicy = v.first),
-              ),
-            ],
-
-            const Divider(height: 24),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('生效时段（免打扰窗口）'),
-              subtitle: const Text('仅在指定时段内响铃，其余时间静默跳过（支持跨午夜）'),
-              value: _activeWindow.enabled,
-              onChanged: (v) => setState(
-                () => _activeWindow = _activeWindow.copyWith(enabled: v),
-              ),
-            ),
-            if (_activeWindow.enabled)
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => _pickWindowTime(isStart: true),
-                      child: Text(
-                        '开始 ${AppStrings.formatMinutesOfDay(_activeWindow.startMinutes)}',
-                      ),
-                    ),
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 8),
-                    child: Text('至'),
-                  ),
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => _pickWindowTime(isStart: false),
-                      child: Text(
-                        '结束 ${AppStrings.formatMinutesOfDay(_activeWindow.endMinutes)}',
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-
-            const Divider(height: 24),
-            Text('结束条件', style: theme.textTheme.titleSmall),
-            const SizedBox(height: 8),
-            SegmentedButton<EndConditionType>(
-              segments: const [
-                ButtonSegment(
-                  value: EndConditionType.never,
-                  label: Text('永不结束'),
-                ),
-                ButtonSegment(
-                  value: EndConditionType.afterCount,
-                  label: Text('重复 N 次'),
-                ),
-                ButtonSegment(
-                  value: EndConditionType.untilDate,
-                  label: Text('截止日期'),
-                ),
-              ],
-              selected: {_endCondition.type},
-              onSelectionChanged: (v) {
-                final type = v.first;
-                setState(() {
-                  _endCondition = _endCondition.copyWith(
-                    type: type,
-                    untilDate: type == EndConditionType.untilDate
-                        ? (_endCondition.untilDate ??
-                            DateTime.now().add(const Duration(days: 30)))
-                        : _endCondition.untilDate,
-                  );
-                });
+          ],
+          if (_endCondition.type == EndConditionType.untilDate) ...[
+            const SizedBox(height: 12),
+            LiquidGlassCapsuleButton(
+              icon: Icons.event_rounded,
+              iconSize: 17,
+              label:
+                  '截止至：${AppStrings.formatDateOnly(_endCondition.untilDate ?? DateTime.now())}',
+              onTap: () async {
+                final now = DateTime.now();
+                final picked = await showLiquidGlassDateSheet(
+                  context: context,
+                  initialDate: _endCondition.untilDate ??
+                      now.add(const Duration(days: 30)),
+                  minimumDate: now,
+                  maximumDate: DateTime(now.year + 20),
+                  title: '选择截止日期',
+                );
+                if (picked != null) {
+                  setState(() {
+                    _endCondition = _endCondition.copyWith(untilDate: picked);
+                  });
+                }
               },
             ),
-            if (_endCondition.type == EndConditionType.afterCount) ...[
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  const Text('累计有效触发'),
-                  const SizedBox(width: 10),
-                  SizedBox(
-                    width: 90,
-                    child: TextField(
-                      controller: _maxCountCtrl,
-                      keyboardType: TextInputType.number,
-                      textAlign: TextAlign.center,
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        border: OutlineInputBorder(),
-                      ),
-                      onChanged: (v) {
-                        final n = int.tryParse(v);
-                        if (n != null && n >= 1) {
-                          setState(() {
-                            _endCondition = _endCondition.copyWith(
-                              maxCount: n.clamp(1, 99999),
-                            );
-                          });
-                        }
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  const Text('次后自动结束'),
-                ],
-              ),
-            ],
-            if (_endCondition.type == EndConditionType.untilDate) ...[
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final now = DateTime.now();
-                  final picked = await showDatePicker(
-                    context: context,
-                    firstDate: now,
-                    lastDate: DateTime(now.year + 20),
-                    initialDate: _endCondition.untilDate ??
-                        now.add(const Duration(days: 30)),
-                    helpText: '选择截止日期',
-                    cancelText: '取消',
-                    confirmText: '确定',
-                  );
-                  if (picked != null) {
-                    setState(() {
-                      _endCondition = _endCondition.copyWith(untilDate: picked);
-                    });
-                  }
-                },
-                icon: const Icon(Icons.event),
-                label: Text(
-                  '截止至：${AppStrings.formatDateOnly(_endCondition.untilDate ?? DateTime.now())}',
-                ),
-              ),
-            ],
           ],
-        ),
+        ],
       ),
     );
   }
@@ -849,224 +1021,351 @@ class _AlarmEditorPageState extends State<AlarmEditorPage> {
     List<DateTime> previews,
     bool use24h,
   ) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.timeline_rounded, size: 18, color: cs.primary),
-                const SizedBox(width: 6),
-                Text(
-                  '未来触发时间预览（最多 5 次）',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            if (previews.isEmpty)
+    final tokens = LiquidGlassTokens.of(context);
+    return LiquidGlassSurface(
+      borderRadius: 24,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.timeline_rounded,
+                size: 18,
+                color: tokens.accent,
+              ),
+              const SizedBox(width: 6),
               Text(
-                '当前规则在未来没有有效触发时间，请检查起始时间、生效时段或结束条件。',
-                style: theme.textTheme.bodySmall?.copyWith(color: cs.error),
-              )
-            else
-              ...List.generate(previews.length, (i) {
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 3),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 10,
-                        backgroundColor: cs.primary.withValues(alpha: 0.14),
-                        child: Text(
-                          '${i + 1}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: cs.primary,
-                            fontWeight: FontWeight.w700,
-                          ),
+                '未来触发时间预览（最多 5 次）',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.textPrimary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (previews.isEmpty)
+            Text(
+              '当前规则在未来没有有效触发时间，请检查起始时间、生效时段或结束条件。',
+              style: TextStyle(
+                fontSize: 13,
+                color: Theme.of(context).colorScheme.error,
+              ),
+            )
+          else
+            ...List.generate(previews.length, (i) {
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 22,
+                      height: 22,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: tokens.accentSoft,
+                      ),
+                      child: Text(
+                        '${i + 1}',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: tokens.accent,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Text(
-                        AppStrings.formatFullDateTime(
-                          previews[i],
-                          use24h: use24h,
-                        ),
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      AppStrings.formatFullDateTime(
+                        previews[i],
+                        use24h: use24h,
                       ),
-                    ],
-                  ),
-                );
-              }),
-          ],
-        ),
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        color: tokens.textPrimary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+        ],
       ),
     );
   }
 
   Widget _buildCommonSection(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('标签与备注', style: theme.textTheme.titleSmall),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _titleCtrl,
-              decoration: const InputDecoration(
-                labelText: '闹钟标题（如：白班起床、服药提醒）',
-                border: OutlineInputBorder(),
-              ),
+    final tokens = LiquidGlassTokens.of(context);
+    return LiquidGlassSurface(
+      borderRadius: 26,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '标签与备注',
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: tokens.textSecondary,
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _notesCtrl,
-              maxLines: 2,
-              decoration: const InputDecoration(
-                labelText: '详细备注（响铃时全屏展示）',
-                border: OutlineInputBorder(),
-              ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _titleCtrl,
+            decoration: const InputDecoration(
+              labelText: '闹钟标题（如：白班起床、服药提醒）',
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _tagCtrl,
-              decoration: const InputDecoration(
-                labelText: '自定义分组标签（可选，如：倒班 / 健康 / 保养）',
-                border: OutlineInputBorder(),
-              ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _notesCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: '详细备注（响铃时全屏展示）',
             ),
-            const Divider(height: 28),
-            Text('铃声与震动', style: theme.textTheme.titleSmall),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('闹钟铃声'),
-              subtitle: Text(_ringtoneName),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _tagCtrl,
+            decoration: const InputDecoration(
+              labelText: '自定义分组标签（可选，如：倒班 / 健康 / 保养）',
+            ),
+          ),
+          Divider(height: 28, color: tokens.hairline),
+          Text(
+            '铃声与震动',
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: tokens.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: _openRingtonePicker,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
                 children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '闹钟铃声',
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w600,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _ringtoneName,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                   IconButton(
                     tooltip: _isPreviewing ? '停止试听' : '试听',
                     onPressed: _togglePreview,
                     icon: Icon(
-                      _isPreviewing ? Icons.stop_circle : Icons.play_circle,
+                      _isPreviewing
+                          ? Icons.stop_circle_rounded
+                          : Icons.play_circle_rounded,
+                      color: tokens.accent,
+                      size: 26,
                     ),
                   ),
-                  const Icon(Icons.chevron_right),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: tokens.textTertiary,
+                  ),
                 ],
               ),
-              onTap: _openRingtonePicker,
             ),
-            Row(
-              children: [
-                const Icon(Icons.volume_up_outlined, size: 20),
-                const SizedBox(width: 8),
-                const Text('音量'),
-                Expanded(
-                  child: Slider(
-                    value: _volume,
-                    min: 0.1,
-                    max: 1.0,
-                    onChanged: (v) => setState(() => _volume = v),
+          ),
+          Row(
+            children: [
+              Icon(
+                Icons.volume_up_rounded,
+                size: 19,
+                color: tokens.textSecondary,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '音量',
+                style: TextStyle(fontSize: 14.5, color: tokens.textPrimary),
+              ),
+              Expanded(
+                child: CupertinoSlider(
+                  value: _volume,
+                  min: 0.1,
+                  max: 1.0,
+                  activeColor: tokens.accent,
+                  onChanged: (v) => setState(() => _volume = v),
+                ),
+              ),
+              SizedBox(
+                width: 42,
+                child: Text(
+                  '${(_volume * 100).round()}%',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    color: tokens.textSecondary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-                Text('${(_volume * 100).round()}%'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            '提醒方式',
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: tokens.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          LiquidGlassSegmentedControl<RingMode>(
+            segments: const [
+              (value: RingMode.ringAndVibrate, label: '铃声+震动', icon: null),
+              (value: RingMode.vibrateOnly, label: '仅震动', icon: null),
+              (value: RingMode.ringOnly, label: '仅铃声', icon: null),
+            ],
+            selected: _ringMode,
+            onChanged: (v) => setState(() => _ringMode = v),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            '铃声渐强（Fade-in）',
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: tokens.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [0, 15, 30, 60].map((sec) {
+              return LiquidGlassChip(
+                label: sec == 0 ? '关闭' : '$sec秒',
+                selected: _fadeInSeconds == sec,
+                onTap: () => setState(() => _fadeInSeconds = sec),
+              );
+            }).toList(),
+          ),
+          Divider(height: 28, color: tokens.hairline),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '稍后提醒（Snooze）',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '类似 iOS 闹钟体验，不改变原周期节拍',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              CupertinoSwitch(
+                value: _snooze.enabled,
+                activeTrackColor: tokens.accent,
+                onChanged: (v) =>
+                    setState(() => _snooze = _snooze.copyWith(enabled: v)),
+              ),
+            ],
+          ),
+          if (_snooze.enabled) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Text(
+                  '间隔时长',
+                  style: TextStyle(fontSize: 14.5, color: tokens.textPrimary),
+                ),
+                Expanded(
+                  child: CupertinoSlider(
+                    value: _snooze.intervalMinutes.toDouble(),
+                    min: 1,
+                    max: 60,
+                    divisions: 59,
+                    activeColor: tokens.accent,
+                    onChanged: (v) => setState(
+                      () => _snooze =
+                          _snooze.copyWith(intervalMinutes: v.round()),
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: 58,
+                  child: Text(
+                    '${_snooze.intervalMinutes} 分钟',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: tokens.textSecondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 8),
-            Text('提醒方式', style: theme.textTheme.labelLarge),
-            const SizedBox(height: 6),
-            SegmentedButton<RingMode>(
-              segments: const [
-                ButtonSegment(
-                  value: RingMode.ringAndVibrate,
-                  label: Text('铃声+震动'),
-                ),
-                ButtonSegment(
-                  value: RingMode.vibrateOnly,
-                  label: Text('仅震动'),
-                ),
-                ButtonSegment(
-                  value: RingMode.ringOnly,
-                  label: Text('仅铃声'),
-                ),
-              ],
-              selected: {_ringMode},
-              onSelectionChanged: (v) => setState(() => _ringMode = v.first),
+            Text(
+              '最大稍后提醒次数',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: tokens.textSecondary,
+              ),
             ),
-            const SizedBox(height: 12),
-            Text('铃声渐强（Fade-in）', style: theme.textTheme.labelLarge),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Wrap(
               spacing: 8,
-              children: [0, 15, 30, 60].map((sec) {
-                return ChoiceChip(
-                  label: Text(sec == 0 ? '关闭' : '$sec秒'),
-                  selected: _fadeInSeconds == sec,
-                  onSelected: (_) => setState(() => _fadeInSeconds = sec),
+              runSpacing: 8,
+              children: [0, 1, 2, 3, 5].map((cnt) {
+                return LiquidGlassChip(
+                  label: cnt == 0 ? '无限次' : '$cnt 次',
+                  selected: _snooze.maxCount == cnt,
+                  onTap: () => setState(
+                    () => _snooze = _snooze.copyWith(maxCount: cnt),
+                  ),
                 );
               }).toList(),
             ),
-            const Divider(height: 28),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('稍后提醒（Snooze）'),
-              subtitle: const Text('类似 iOS 闹钟体验，不改变原周期节拍'),
-              value: _snooze.enabled,
-              onChanged: (v) =>
-                  setState(() => _snooze = _snooze.copyWith(enabled: v)),
-            ),
-            if (_snooze.enabled) ...[
-              Row(
-                children: [
-                  const Text('间隔时长'),
-                  Expanded(
-                    child: Slider(
-                      value: _snooze.intervalMinutes.toDouble(),
-                      min: 1,
-                      max: 60,
-                      divisions: 59,
-                      label: '${_snooze.intervalMinutes} 分钟',
-                      onChanged: (v) => setState(
-                        () => _snooze =
-                            _snooze.copyWith(intervalMinutes: v.round()),
-                      ),
-                    ),
-                  ),
-                  Text('${_snooze.intervalMinutes} 分钟'),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text('最大稍后提醒次数', style: theme.textTheme.labelLarge),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                children: [0, 1, 2, 3, 5].map((cnt) {
-                  return ChoiceChip(
-                    label: Text(cnt == 0 ? '无限次' : '$cnt 次'),
-                    selected: _snooze.maxCount == cnt,
-                    onSelected: (_) => setState(
-                      () => _snooze = _snooze.copyWith(maxCount: cnt),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ],
           ],
-        ),
+        ],
       ),
     );
   }
